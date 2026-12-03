@@ -6,8 +6,8 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 ```
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
-npm test           # 24 logic tests
-npm run e2e        # 169 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm test           # 27 logic tests
+npm run e2e        # 181 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -52,12 +52,21 @@ Google satellite needs a billing account, and Esri imagery needs an account for 
 ## City limits data
 `data/cities/*.json` (one file per city plus `index.json`) comes from the Idaho Transportation Department's statewide City Areas layer (`gisp.itd.idaho.gov/.../Reference/CityArea/FeatureServer/0`, updated 2026-03-19; it matched the Census TIGER boundaries but has newer annexations). Rebuild with `tools/build-cities.mjs` (the curl command is at the top of that file). Rings are `[lat, lng]`, simplified to 1 m. The chosen city is saved in IndexedDB (`meta/city`) and in backups, so it works offline; only `index.json` is in the offline cache. `areaShape()` in `js/geo.js` does the inside test (holes count as outside); `inCity()` in `js/main.js` caches it per house.
 
+## Houses: map + official address lists
+Houses come from two free sources, asked at the same time (`fetchHouses` in `js/main.js`):
+1. **OpenStreetMap** buildings (Overpass, `js/osm.js`): outlines and some house numbers, but new subdivisions are often missing (SE Nampa around Sunflower Dr had no buildings).
+2. **Official address points** (`js/addresses.js`), read live by box from the phone (CORS is open; nothing is bundled):
+   - City of Nampa: "Nampa Information" map, layer 35 Address Points (`utility.arcgis.com/.../CityInformation_Public/MapServer/35`, field `SiteAddres`; Nampa and its impact area, about 61,000 addresses). Its terms are a disclaimer (reference use, no warranty).
+   - Ada County Address Points (`services2.arcgis.com/dgGjZc6xAH5m5JyP/.../Address_Points/FeatureServer/21`, CC0, updated weekly): Star, Eagle, Meridian, Kuna, Boise. Star's Canyon County side has only ~70 addresses (OSM covers it).
+   `combineWithAddresses` matches them up: an address already on the map is skipped (`addressKey` treats "North Main Street" = "N Main St"), a map building with no number gets one, every other address becomes a house (`source: 'address'`, id `adr-<src>-<address>`). Apartments/units/spaces are left out, and so are addresses inside map buildings that aren't homes (shops, churches, apartment blocks). Once the address list answers, the map gets 4 s more; if slower, its houses merge in later (`mergeLateMap`) without doubles, and unknocked addresses inside shops are removed then. Either source alone is enough when the other is down. Not used (checked): IDWR statewide parcels (says it "cannot be shared outside IDWR", no addresses), City of Boise's Ada County Addresses (asks not to redistribute).
+   `S.ui.housesVer` (2) makes areas loaded before the address lists load once more.
+
 ## Practice mode
 The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.
 Practice and every demo build store their data in the `knock-practice` IndexedDB database and the `knock-practice-ui` localStorage key, never in `knock`, so pretend data can't mix with or wipe real data. The e2e suite checks real data is byte-for-byte unchanged after practice.
 
 ## Open items
-- **House data gaps:** OpenStreetMap has no buildings in some Nampa/Star subdivisions (checked 2026-12-03: SE Nampa around Sunflower Dr/Yucca Pl has none; downtown Star is fine). Look for an official address-point source (Canyon County / City of Nampa / Ada County) that the phone can query or that can be bundled. Overpass mirrors kumi.systems and private.coffee were down that day; overpass-api.de refuses this cloud container, so real loads can't be tested from here.
+- Overpass mirrors kumi.systems and private.coffee were down on 2026-12-03, and overpass-api.de refuses this cloud container, so real map loads can't be tested from here (the address lists can).
 - Voice hands-free hasn't been tried on a real iPhone yet.
 - The owner wants ideas from the LDS missionaries' "My Area Book" app. Ask what they liked about it.
 - Later, not now: multiple reps each with their own account, plus an admin who can see everyone's stats and open their accounts. That needs a backend. Today everything is single-user and on the device.
@@ -67,6 +76,7 @@ Practice and every demo build store their data in the `knock-practice` IndexedDB
 - `js/model.js`: house record, outcomes, filters
 - `js/geo.js`: lots, distances, city-limit test (`areaShape`)
 - `js/areas.js`: ready-made neighborhoods (grid squares, names, load boxes)
+- `js/addresses.js`: City of Nampa / Ada County address points, and merging them with map houses
 - `js/stats.js`, `js/charts.js`: stats and charts
 - `js/analyze.js`, `js/voice.js`: hands-free voice
 - `scott.html`: Scott's Sold / Not sold page

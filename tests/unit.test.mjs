@@ -7,7 +7,8 @@ import { CELL, cellId, cellRing, loadBox, covered, streetOf, buildAreas, MIN_ARE
 import { analyzeTranscript, parseAppt, isCommand, learnPitch, detectReason } from '../js/analyze.js';
 import { orderStops, planRoute, estimateMinPerDoor, sessions, pathLength } from '../js/routing.js';
 import { computeStats, rangeStart, forecast } from '../js/stats.js';
-import { housesFromOverpass, mergeFresh } from '../js/osm.js';
+import { housesFromOverpass, otherBuildingsFromOverpass, mergeFresh } from '../js/osm.js';
+import { ADDRESS_SOURCES, addressKey, addressQueryUrl, sourcesFor, fetchAddressPoints, combineWithAddresses } from '../js/addresses.js';
 import { guessMapping, featuresToHouses, mergeImported, titleCase, toFeatures } from '../js/importer.js';
 import { applyKnock, restore, passesFilter, isNewOwner, houseLabel, parseDate, normalizeHouse, leadStage, NO_SOLICITING } from '../js/model.js';
 import { b64urlEncode, b64urlDecode, calendarLink, smsLink, fmtWhen } from '../js/util.js';
@@ -370,4 +371,79 @@ test('each house gets its own lot, and the lots fill the zone', () => {
   for (const h of items) assert.ok(inRing(h.lat, h.lng, cells.get(h.id)), 'every house sits inside its own lot');
   const mid = areaM2(cells.get('n5'));
   assert.ok(mid > 1300 && mid < 1700, `an inside lot is about 25 m x 60 m: ${mid}`);
+});
+
+// ---------- official address lists (City of Nampa, Ada County) ----------
+test('address list: formats, skips flats, matches spelling variants', () => {
+  const [nampa, ada] = ADDRESS_SOURCES;
+  assert.equal(nampa.address({ SiteAddres: '2319 E Cinnamon Ln' }), '2319 E Cinnamon Ln');
+  assert.equal(nampa.address({ SiteAddres: '1313 S Ivy St Apt 102' }), null);
+  assert.equal(nampa.address({ SiteAddres: '1815 S Juniper St Apt F41' }), null);
+  assert.equal(nampa.address({ SiteAddres: 'S Ivy St' }), null);
+  assert.equal(ada.address({ AddNum: 17, AddSfx: '', StPreDir: 'N', StName: 'MAIN', StSuffix: 'ST', StPostDir: '', PrUnitID: '' }), '17 N Main St');
+  assert.equal(ada.address({ AddNum: 626, StPreDir: 'N', StName: 'CARSWELL', StSuffix: 'WAY', PrUnitID: '          ' }), '626 N Carswell Way');
+  assert.equal(ada.address({ AddNum: 9, StName: 'MAIN', StSuffix: 'ST', PrUnitID: '4' }), null);
+  assert.equal(addressKey('123 North Main Street'), addressKey('123 N. Main St'));
+  assert.notEqual(addressKey('123 N Main St'), addressKey('125 N Main St'));
+  const nampaBox = loadBox(43.555, -116.539), starBox = loadBox(43.692, -116.493), boiseBox = loadBox(43.615, -116.2);
+  assert.deepEqual(sourcesFor(starBox).map((s) => s.id), ['ada']);
+  assert.ok(sourcesFor(nampaBox).some((s) => s.id === 'nampa'));
+  assert.deepEqual(sourcesFor(loadBox(43.0, -117.5)), []);
+  assert.ok(sourcesFor(boiseBox).some((s) => s.id === 'ada'));
+  const u = new URL(addressQueryUrl(nampa, nampaBox, 2000));
+  assert.equal(u.searchParams.get('resultOffset'), '2000');
+  assert.equal(u.searchParams.get('outSR'), '4326');
+  assert.equal(u.searchParams.get('geometry'), [nampaBox.w, nampaBox.s, nampaBox.e, nampaBox.n].join(','));
+});
+
+test('address list fills the map: new houses, missing numbers, no duplicates, no shops', () => {
+  const outline = (x, y) => { const c = at(x, y); return [[c.lat - 6 * M_LAT, c.lng - 7 * M_LNG], [c.lat - 6 * M_LAT, c.lng + 7 * M_LNG], [c.lat + 6 * M_LAT, c.lng + 7 * M_LNG], [c.lat + 6 * M_LAT, c.lng - 7 * M_LNG]]; };
+  const map = [
+    { id: 'osm-w1', ...at(0, 0), outline: outline(0, 0), address: '100 W Elm St', source: 'osm' },
+    { id: 'osm-w2', ...at(25, 0), outline: outline(25, 0), address: null, source: 'osm' },
+  ];
+  const known = [{ id: 'osm-w3', ...at(50, 0), outline: outline(50, 0), address: null, source: 'osm', knocks: [{ o: 'no' }] }];
+  const pt = (x, y, address) => ({ ...at(x, y), address, src: 'nampa' });
+  const points = [
+    pt(1, 1, '100 West Elm Street'), // same as map house 1
+    pt(25, 2, '102 W Elm St'), // inside map house 2, which has no number
+    pt(50, 1, '104 W Elm St'), // inside a stored house with no number
+    pt(0, 200, '300 E Sunflower Dr'), pt(25, 200, '302 E Sunflower Dr'), // a street the map hasn't drawn
+    pt(25, 200, '302 E Sunflower Dr'), // listed twice
+    pt(-60, 0, '90 W Elm St'), // inside the corner shop
+  ];
+  const shop = { ...at(-60, 0), outline: outline(-60, 0) };
+  const out = combineWithAddresses(map, points, { known, others: [shop] });
+  const by = Object.fromEntries(out.map((h) => [h.address, h]));
+  assert.equal(map[1].address, '102 W Elm St', 'a map building gets its missing house number');
+  assert.equal(by['104 W Elm St'].id, 'osm-w3', 'a stored house gets its number, keeping its id');
+  assert.deepEqual(by['104 W Elm St'].knocks, [{ o: 'no' }]);
+  assert.equal(known[0].address, null, 'stored houses are copied, not changed in place');
+  assert.ok(by['300 E Sunflower Dr'] && by['302 E Sunflower Dr'], 'houses the map lacks are added');
+  assert.equal(by['300 E Sunflower Dr'].source, 'address');
+  assert.equal(by['300 E Sunflower Dr'].id, 'adr-nampa-300-e-sunflower-dr');
+  assert.equal(out.filter((h) => h.address === '302 E Sunflower Dr').length, 1, 'no duplicates');
+  assert.equal(out.filter((h) => /Elm/.test(h.address) && h.source === 'address').length, 0, 'no copy of a house the map has');
+  assert.ok(!by['90 W Elm St'], 'an address inside a shop is left out');
+  assert.equal(out.length, 5);
+  const ring = [[at(-100, -50).lat, at(-100, -50).lng], [at(-100, 50).lat, at(-100, 50).lng], [at(100, 50).lat, at(100, 50).lng], [at(100, -50).lat, at(100, -50).lng]];
+  assert.ok(!combineWithAddresses([], points, { ring }).some((h) => /Sunflower/.test(h.address)), 'only addresses inside the area');
+});
+
+test('address list: pages through big areas and survives one source failing', async () => {
+  const box = loadBox(43.52, -116.52); // both Nampa and Ada County
+  const calls = [];
+  const fake = async (url) => {
+    calls.push(url);
+    if (url.includes('services2')) return { ok: false, status: 500, json: async () => ({}) };
+    const off = Number(new URL(url).searchParams.get('resultOffset'));
+    const n = off === 0 ? 2000 : 7;
+    const features = Array.from({ length: n }, (_, i) => ({ attributes: { SiteAddres: `${off + i + 1} E Test St` }, geometry: { x: -116.52, y: 43.52 } }));
+    return { ok: true, status: 200, json: async () => ({ features, exceededTransferLimit: off === 0 }) };
+  };
+  const pts = await fetchAddressPoints(box, { fetchImpl: fake });
+  assert.equal(pts.length, 2007);
+  assert.equal(calls.filter((u) => u.includes('utility')).length, 2);
+  await assert.rejects(fetchAddressPoints(box, { fetchImpl: async () => { throw new Error('offline'); } }));
+  assert.equal(await fetchAddressPoints(loadBox(43.0, -117.5), { fetchImpl: fake }), null);
 });

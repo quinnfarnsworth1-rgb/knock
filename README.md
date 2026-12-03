@@ -43,8 +43,8 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    - **Closest houses:** just go. **Next** always takes you to the closest house you haven't knocked, and more houses load ahead of you as you walk.
    - You can still draw your own zone ("Or draw your own zone"). Switch any time from the top-left button (**Where to knock**).
 
-   Houses load from OpenStreetMap. Each house gets its own patch of land: green until you knock it, red after, so the red spreads as you work. Some newer subdivisions aren't on OpenStreetMap yet; there, drop a pin at each door instead (**Drop a pin here**).
-4. Walk up to a house. The bar shows its address. Tap one outcome:
+   Houses load from OpenStreetMap and from the City of Nampa's and Ada County's official address lists, so new subdivisions that aren't on the map yet still have every house. Each house gets its own patch of land: green until you knock it, red after, so the red spreads as you work. If a house is still missing, drop a pin at its door (**Drop a pin here**).
+5. Walk up to a house. The bar shows its address. Tap one outcome:
 
    | Button | Dot | Meaning |
    | --- | --- | --- |
@@ -53,7 +53,7 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    | Yes | green | wants a quote |
 
    A no-soliciting sign? Tap the small **No soliciting** button next to the address: the house goes red with that reason. Every tap can be undone from the message that appears at the top.
-5. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
+6. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
 
 Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
 
@@ -103,7 +103,7 @@ Pick **Today**, **7 days**, **30 days** or **All**, then read top to bottom:
 
 ## House data
 
-- **OpenStreetMap** is used by default. It's free and needs no key. Houses come from building outlines and address points. Some Nampa addresses, especially in new subdivisions, may be missing. Those show a "near" address, and you can drop pins where there's no house at all.
+- **OpenStreetMap** plus the **City of Nampa** and **Ada County** address lists are used by default. All free, no key. Houses come from building outlines and official address points (Nampa and its impact area; Star and the rest of Ada County), so new subdivisions are covered. A house with no number anywhere shows a "near" address, and you can drop pins where there's no house at all.
 - **Canyon County:** in Settings, tap **Import county houses** and choose a GeoJSON file or a zipped shapefile (include the `.prj`). This takes the county's free parcel download, or the address file from the public records request. The app guesses which columns hold the address, parcel ID and sale date, and you can correct them. Houses already on the map are updated, not duplicated, and your knocks are kept. Sale dates in the last 12 months get a ★ new-owner star.
 
 ## Your data
@@ -124,6 +124,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 | `js/store.js` | IndexedDB storage, backup and restore |
 | `js/geo.js` | Distances, polygons, per-house lots, spatial index, sunset times |
 | `js/osm.js` | Loads houses from OpenStreetMap (Overpass) |
+| `js/addresses.js` | City of Nampa / Ada County address lists, merged with the map's houses |
 | `js/importer.js` | County GeoJSON or shapefile import |
 | `js/analyze.js` | Voice transcript → outcome, reason for no, summary |
 | `js/voice.js` | Browser speech recognition wrapper |
@@ -134,8 +135,8 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 
 Tests:
 ```
-npm test            # 24 logic tests (Node 18+)
-npm run e2e         # 169 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm test            # 27 logic tests (Node 18+)
+npm run e2e         # 181 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

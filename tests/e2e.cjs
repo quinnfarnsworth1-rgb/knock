@@ -50,6 +50,8 @@ elements.push({ type: 'way', id: 9001, tags: { building: 'garage' }, geometry: b
 elements.push({ type: 'way', id: 9002, tags: { building: 'retail', shop: 'convenience', name: 'Corner Mart' }, geometry: box(-60, 0, 10, 10) });
 const OVERPASS = { version: 0.6, elements };
 const byAddr = (a) => HOMES.find((h) => h.addr === a);
+const FAKE_ADDR = { points: [] }; // what the fake City of Nampa address list returns
+const addrPoint = (x, y, a) => { const p = at(x, y); return { attributes: { SiteAddres: a }, geometry: { x: p.lng, y: p.lat } }; };
 const homeId = (a) => 'osm-w' + byAddr(a).id;
 
 // ---------- test helpers ----------
@@ -102,6 +104,10 @@ async function mocks(context, tilePng) {
   await context.route('https://imagery.nationalmap.gov/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: tilePng }));
   for (const host of ['https://overpass-api.de/**', 'https://overpass.kumi.systems/**']) {
     await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(OVERPASS) }));
+  }
+  // The City of Nampa / Ada County address lists: empty unless a test fills FAKE_ADDR.
+  for (const host of ['https://utility.arcgis.com/**', 'https://services2.arcgis.com/**']) {
+    await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: /utility/.test(r.request().url()) ? FAKE_ADDR.points : [] }) }));
   }
   await context.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ address: { house_number: '330', road: 'W Elm St' } }) }));
 }
@@ -775,6 +781,7 @@ function watchErrors(p) {
     check('One tap on 2 hours starts a 2-hour run', await waitFor(() => (window.__knock.S.ui.run || {}).minutes === 120, null, 4000));
     check('...loads the houses around you without drawing or picking', await waitFor(() => window.__knock.S.houses.size === 44, null, 8000));
     check('...in Closest houses', (await K(() => window.__knock.S.ui.mode)) === 'closest' && (await K(() => window.__knock.S.ui.zoneId)) === null);
+    check('...zoomed in on where you stand, close enough to see each house', (await K(() => window.__knock.R.map.getZoom())) >= 18 && (await K(() => window.__knock.R.follow)) === true);
     await waitFor(() => !document.getElementById('next').classList.contains('hidden'));
     check('...and the run pill shows the time left', /1(19|20) min left/.test(await text('#run-pill')));
     check('While a run is on, the start row is hidden', !(await page.locator('#run-quick').isVisible()));
@@ -795,6 +802,96 @@ function watchErrors(p) {
     await page.locator('#run-quick button', { hasText: 'Other' }).click();
     await sheetButton('3 h');
     check('Other lets you pick any length', (await K(() => (window.__knock.S.ui.run || {}).minutes)) === 180);
+    await ctx.close();
+
+    // ================= Houses the map hasn't drawn come from the city's address list =================
+    FAKE_ADDR.points = [
+      ...Array.from({ length: 8 }, (_, i) => addrPoint(i * 25, -150, `${2600 + i * 2} E Sunflower Dr`)), // a new street, not on the map
+      addrPoint(1, 21, '101 West Elm Street'), // already on the map
+      addrPoint(251, 21, '121 W Elm St'), // the map's house with no number
+      addrPoint(-60, 0, '95 W Elm St'), // the corner shop
+      addrPoint(30, -150, '2611 E Sunflower Dr Apt 2'), // a flat
+    ];
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['geolocation'],
+      geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 }, serviceWorkers: 'block', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    await ctx.addInitScript(FAKE_SPEECH);
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    await page.click('#start-zone');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await sheetButton('Knock anywhere (no city limits)');
+    await gps(0, 20);
+    await page.locator('#quick-start button', { hasText: '2 hours' }).click();
+    await waitFor(() => window.__knock.S.houses.size >= 44, null, 8000);
+    await sleep(300);
+    const addrs = await K(() => [...window.__knock.S.houses.values()].map((h) => [h.address, h.source]));
+    const sun = addrs.filter(([a]) => /Sunflower/.test(a || ''));
+    check('A street missing from the map loads from the city\'s address list', sun.length === 8 && sun.every(([, s]) => s === 'address'), sun.map(([a]) => a).join(', '));
+    check('A map house with no number gets it from the address list', addrs.some(([a, s]) => a === '121 W Elm St' && s === 'osm'));
+    check('Houses already on the map aren\'t doubled, and shops and flats stay out', addrs.length === 52 && !addrs.some(([a]) => /^(95 W Elm|.*Apt)/.test(a || '')), addrs.length + ' houses');
+    check('The new street makes its own neighborhood', await K(() => [...window.__knock.S.zones.values()].some((z) => /Sunflower/.test(z.name))));
+    await K(([la, ln]) => window.__knock.setPos(la, ln, 8), [at(0, -140).lat, at(0, -140).lng]);
+    await K(() => window.__knock.goNext());
+    check('Next takes you down the new street', /E Sunflower Dr/.test(await text('#house-address')));
+    await shot('address-list-street');
+    await ctx.close();
+
+    // The map is slow: houses from the address list show at once, the map's merge in later, no doubles.
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, hasTouch: true, permissions: ['geolocation'],
+      geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 }, serviceWorkers: 'block', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    await ctx.addInitScript(() => { window.__knockMapWaitMs = 300; });
+    await ctx.route('https://overpass-api.de/**', async (r) => { await sleep(2500); r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(OVERPASS) }); });
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    await page.click('#start-zone');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await sheetButton('Knock anywhere (no city limits)');
+    await gps(0, 20);
+    const tapped = Date.now();
+    await page.locator('#quick-start button', { hasText: '2 hours' }).click();
+    await waitFor(() => window.__knock.S.houses.size > 0, null, 8000);
+    const firstWave = await K(() => window.__knock.S.houses.size);
+    check('When the map is slow, the address list\'s houses show without waiting for it', firstWave === 11 && Date.now() - tapped < 2400, `${firstWave} houses after ${Date.now() - tapped} ms`);
+    check('...and the map\'s houses merge in when it answers (the corner shop\'s address drops out)', await waitFor(() => window.__knock.S.houses.size === 52, null, 8000) && !(await K(() => [...window.__knock.S.houses.values()].some((h) => h.address === '95 W Elm St'))), String(await K(() => window.__knock.S.houses.size)));
+    const late = await K(() => [...window.__knock.S.houses.values()].map((h) => [h.address, h.source, !!h.outline]));
+    check('...without doubling a house that\'s on both', late.filter(([a]) => /^101 W(est)? Elm/.test(a || '')).length === 1 && late.filter(([a]) => a === '121 W Elm St').length === 1 && late.find(([a]) => a === '121 W Elm St')[2], JSON.stringify(late.filter(([a]) => /^(101|121) /.test(a || ''))));
+    await ctx.close();
+
+    // The map service is down: the address list alone is enough.
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, hasTouch: true, permissions: ['geolocation'],
+      geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 }, serviceWorkers: 'block', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    // This phone loaded an area on an older version, before the address lists.
+    await ctx.addInitScript(([b]) => { if (!localStorage.getItem('knock-ui')) localStorage.setItem('knock-ui', JSON.stringify({ loaded: [b] })); }, [{ s: start.lat - 0.01, w: start.lng - 0.01, n: start.lat + 0.01, e: start.lng + 0.01 }]);
+    for (const host of ['https://overpass-api.de/**', 'https://overpass.kumi.systems/**', 'https://maps.mail.ru/**', 'https://overpass.private.coffee/**']) {
+      await ctx.route(host, (r) => r.fulfill({ status: 504, body: 'Gateway timeout' }));
+    }
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    await page.click('#start-zone');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    check('Areas loaded on an older version load again to pick up the address list', (await K(() => window.__knock.S.ui.housesVer)) === 2 && (await K(() => (window.__knock.S.ui.loaded || []).length)) === 0);
+    await sheetButton('Knock anywhere (no city limits)');
+    await gps(0, -150);
+    await page.locator('#quick-start button', { hasText: '1½ hours' }).click();
+    check('With the map service down, houses still load from the address list', await waitFor(() => [...window.__knock.S.houses.values()].filter((h) => h.source === 'address').length >= 10, null, 8000));
+    await page.click('#next');
+    check('...and Next works', /\d+ (E Sunflower Dr|W Elm St)/.test(await text('#house-address')));
+    FAKE_ADDR.points = [];
     await ctx.close();
 
     // ================= A new version reaches the phone by itself =================

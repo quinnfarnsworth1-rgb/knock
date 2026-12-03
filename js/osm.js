@@ -82,6 +82,30 @@ export function housesFromOverpass(json, ring) {
   return [...buildings, ...standalone].filter((h) => inRing(h.lat, h.lng, ring));
 }
 
+// Small outbuildings: an address point is never meant for these.
+const OUTBUILDINGS = new Set(['garage', 'garages', 'shed', 'carport', 'roof', 'hut', 'greenhouse', 'barn', 'farm_auxiliary', 'construction']);
+
+/**
+ * Map buildings that aren't homes (shops, apartments, churches, schools, big unknown buildings),
+ * as { lat, lng, outline }. Official addresses inside them are businesses or flats, not houses.
+ */
+export function otherBuildingsFromOverpass(json) {
+  const out = [];
+  for (const el of json.elements || []) {
+    const tags = el.tags || {};
+    if (el.type !== 'way' || !tags.building || !el.geometry || el.geometry.length < 3) continue;
+    const type = tags.building;
+    if (OUTBUILDINGS.has(type)) continue;
+    const outline = el.geometry.map((g) => [round6(g.lat), round6(g.lon)]);
+    const area = areaM2(outline);
+    const home = HOME_TYPES.has(type) && !BUSINESS_KEYS.some((k) => tags[k]) && (type === 'yes' ? area <= 900 : area <= 1500);
+    if (home) continue;
+    const [lat, lng] = centroid(outline);
+    out.push({ lat: round6(lat), lng: round6(lng), outline });
+  }
+  return out;
+}
+
 /** Keep the rep's work when fresh map data arrives for houses already stored. */
 export function mergeFresh(existing, fresh) {
   if (!existing) return fresh;

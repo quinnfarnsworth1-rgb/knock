@@ -56,6 +56,8 @@
     var url = typeof input === 'string' ? input : (input && input.url) || '';
     var json = function (obj) { return Promise.resolve(new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json' } })); };
     if (/overpass/.test(url) && window.__demo.overpass) return new Promise(function (res) { setTimeout(function () { res(json(window.__demo.overpass())); }, 600); }).then(function (r) { return r; });
+    // The city/county address lists: the pretend neighbourhood has none.
+    if (/\/rest\/services\/.*\/query\?/.test(url) && window.__demo.overpass) return json({ features: [] });
     if (/nominatim/.test(url) && window.__demo.reverse) {
       var m = url.match(/lat=([-\d.]+)&lon=([-\d.]+)/);
       return json(window.__demo.reverse(m ? +m[1] : 0, m ? +m[2] : 0));

@@ -1,9 +1,10 @@
 // Knock: one-tap (or zero-tap) door logging for one rep. Phases 1-5.
 import { $, el, uid, fmtAgo, fmtMoney, fmtPct, fmtDist, plural, b64urlEncode, b64urlDecode, csvCell, smsLink, mailLink } from './util.js';
-import { dist, inRing, bboxOf, areaM2, round6, lotCells, areaShape } from './geo.js';
+import { dist, inRing, bboxOf, areaM2, round6, lotCells, areaShape, Grid } from './geo.js';
 import { OUTCOMES, REASONS, NO_SOLICITING, FILTERS, isKnocked, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, restore, statusLine, leadStage } from './model.js';
 import { S, grid, openDB, loadAll, putHouse, putHouses, removeHouse, putZone, removeZone, saveSettings, saveUi, saveCity, zoneAt, assignZones, wipeAll, exportData, importData, requestPersistence } from './store.js';
-import { overpassQuery, fetchOverpass, housesFromOverpass, mergeFresh } from './osm.js';
+import { overpassQuery, fetchOverpass, housesFromOverpass, otherBuildingsFromOverpass, mergeFresh } from './osm.js';
+import { fetchAddressPoints, combineWithAddresses, addressKey } from './addresses.js';
 import { guessMapping, sampleValues, collectKeys, toFeatures, featuresToHouses, mergeImported } from './importer.js';
 import { analyzeTranscript, isCommand, learnPitch } from './analyze.js';
 import { VoiceEngine } from './voice.js';
@@ -13,7 +14,7 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -52,6 +53,9 @@ async function init() {
     console.error(e);
     if (!window.__knockDemo) toast('Knock can\'t save on this browser, so knocks are lost when you close it. On iPhone, open it in Safari, not a private tab.', { ms: 10000 });
   }
+  // Areas loaded before the city/county address lists were added load once more, to pick up
+  // the houses the map was missing. Knocks are kept (houses merge by id and by address).
+  if ((S.ui.housesVer || 1) < 2) { S.ui.loaded = []; S.ui.housesVer = 2; saveUi(); }
   if (!window.__knockNoTiles && S.ui.basemap === 'satellite') setBasemap('satellite', false);
   checkRun();
   setInterval(checkRun, 10000);
@@ -608,6 +612,8 @@ async function quickStart(minutes) {
   const zone = S.ui.mode !== 'closest' && S.ui.zoneId && S.zones.get(S.ui.zoneId);
   if (!zone) { S.ui.mode = 'closest'; S.ui.zoneId = null; saveUi(); }
   startRun(minutes, { quiet: true });
+  // Show the street you're standing on, close enough to see each house, and follow you.
+  if (R.pos) { R.follow = true; renderLocate(); R.map.setView([R.pos.lat, R.pos.lng], Math.max(R.map.getZoom(), HOUSE_DOT_ZOOM + 1), { animate: false }); }
   renderAll();
   const ref = R.pos || mapCenter();
   if (!zone && !covered(S.ui.loaded, ref.lat, ref.lng, 250)) await loadAround(ref);
@@ -1120,8 +1126,7 @@ async function loadZoneHouses(z) {
   if (!navigator.onLine) { toast('No signal. Open the zone menu and tap Reload houses when you have signal.', { ms: 7000 }); return; }
   toast(`Loading houses for ${z.name}…`, { ms: 90000 });
   try {
-    const json = await fetchOverpass(overpassQuery(z.bbox));
-    const all = housesFromOverpass(json, z.ring);
+    const all = await fetchHouses(z.bbox, z.ring);
     const fresh = all.filter((f) => inCity(f));
     const outside = all.length - fresh.length;
     if (!fresh.length && outside) { toast(`This zone is outside ${S.city.name} city limits, so no houses were loaded.`, { ms: 7000 }); return; }
@@ -1136,6 +1141,58 @@ async function loadZoneHouses(z) {
   }
 }
 
+/**
+ * Houses in a box: OpenStreetMap's buildings and the city/county address list, asked at the same
+ * time. The address list adds houses the map hasn't drawn yet (new subdivisions) and house
+ * numbers it lacks; either one alone is enough if the other service is down.
+ */
+async function fetchHouses(b, ring, { areas = false } = {}) {
+  const osmP = fetchOverpass(overpassQuery(b));
+  osmP.catch(() => {}); // handled below; stops a stray "unhandled rejection" if we stop waiting
+  const points = await fetchAddressPoints(b).catch((e) => { console.warn('Address list unavailable:', e); return null; });
+  let json = null;
+  if (points && points.length) {
+    // The address list is enough to start knocking. Give the map a few seconds for building
+    // outlines; if it's slower than that, its houses merge in when they arrive.
+    const r = await Promise.race([osmP.then((j) => ({ j }), (e) => ({ e })), new Promise((res) => setTimeout(() => res(null), window.__knockMapWaitMs || MAP_WAIT_MS))]);
+    if (!r) osmP.then((j) => mergeLateMap(j, b, ring, areas), () => {});
+    else if (r.e) console.warn('Map service unavailable, using the address list only:', r.e);
+    else json = r.j;
+  } else {
+    json = await osmP;
+  }
+  json = json || { elements: [] };
+  const mapHouses = housesFromOverpass(json, ring);
+  if (!points) return mapHouses;
+  const known = grid.inBox(b.s, b.w, b.n, b.e).filter((h) => inRing(h.lat, h.lng, ring));
+  return combineWithAddresses(mapHouses, points, { known, others: otherBuildingsFromOverpass(json), ring });
+}
+const MAP_WAIT_MS = 4000;
+
+/** The map answered after the address list was already shown: add its houses (no doubles). */
+async function mergeLateMap(json, b, ring, areas) {
+  try {
+    // Addresses that turn out to be inside a shop, church or apartment block (and weren't knocked) go.
+    const others = otherBuildingsFromOverpass(json);
+    if (others.length) {
+      const og = new Grid(0.002);
+      others.forEach((o, i) => og.add({ id: 'o' + i, ...o }));
+      for (const h of grid.inBox(b.s, b.w, b.n, b.e)) {
+        if (h.source === 'address' && !isKnocked(h) && og.near(h, 120).some(([o]) => inRing(h.lat, h.lng, o.outline))) {
+          await removeHouse(h.id);
+          if (R.lock && R.lock.id === h.id) R.lock = null;
+        }
+      }
+      updateCurrent();
+    }
+    const fresh = housesFromOverpass(json, ring).filter((f) => inCity(f));
+    if (!fresh.length) { refreshHouseViews(); return; }
+    await mergeLoaded(fresh);
+    if (areas) await finishBox(b);
+    refreshHouseViews();
+  } catch (e) { console.error(e); }
+}
+
 /** Store houses fresh from the map, keeping the rep's work on ones already here. */
 async function mergeLoaded(fresh) {
   const out = [];
@@ -1143,8 +1200,12 @@ async function mergeLoaded(fresh) {
   for (const f of fresh) {
     const existing = S.houses.get(f.id);
     if (!existing) {
-      // Skip a map house that duplicates a county house or dropped pin already here.
-      const dup = grid.near(f, 30).find(([x, d]) => x.source !== 'osm' && (d < 8 || (f.outline && inRing(x.lat, x.lng, f.outline))));
+      // Skip a map house that duplicates an address-list house, imported house or dropped pin
+      // already here. (Two address-list houses close together are a duplex: keep both.)
+      const fk = f.address && addressKey(f.address);
+      const dup = grid.near(f, 60).find(([x, d]) => x.source !== 'osm' && !(f.source === 'address' && x.source === 'address') && (
+        (d < 30 && (d < 8 || (f.outline && inRing(x.lat, x.lng, f.outline))))
+        || (x.source === 'address' && (fk ? addressKey(x.address) === fk : d < 15))));
       if (dup) { if (f.outline && !dup[0].outline) { dup[0].outline = f.outline; out.push(dup[0]); } continue; }
     }
     const h = mergeFresh(existing, { ...f, knocks: [], outcome: null });
@@ -1170,20 +1231,10 @@ async function loadAround(p, { quiet = false } = {}) {
     const box = loadBox(p.lat, p.lng);
     if (!quiet) toast('Finding houses around you…', { ms: 90000 });
     try {
-      const json = await fetchOverpass(overpassQuery(box));
-      const all = housesFromOverpass(json, boxRing(box));
+      const all = await fetchHouses(box, boxRing(box), { areas: true });
       const fresh = all.filter((f) => inCity(f));
       const { out } = await mergeLoaded(fresh);
-      const inBox = grid.inBox(box.s, box.w, box.n, box.e).filter((h) => inCity(h));
-      const taken = new Set([...S.zones.values()].map((z) => z.name));
-      let made = 0;
-      for (const a of buildAreas(inBox, taken)) {
-        if (S.zones.has(a.id)) continue;
-        await putZone({ id: a.id, name: a.name, ring: a.ring, bbox: a.bbox, created: new Date().toISOString(), auto: true });
-        made++;
-      }
-      const changed = assignZones(inBox);
-      if (changed.length) await putHouses(changed);
+      const made = await finishBox(box);
       S.ui.loaded = [...(S.ui.loaded || []), box].slice(-40);
       saveUi();
       refreshHouseViews();
@@ -1199,6 +1250,21 @@ async function loadAround(p, { quiet = false } = {}) {
     }
   })();
   return aroundBusy;
+}
+
+/** Make neighborhoods for the squares in a freshly loaded box, and put houses in them. */
+async function finishBox(box) {
+  const inBox = grid.inBox(box.s, box.w, box.n, box.e).filter((h) => inCity(h));
+  const taken = new Set([...S.zones.values()].map((z) => z.name));
+  let made = 0;
+  for (const a of buildAreas(inBox, taken)) {
+    if (S.zones.has(a.id)) continue;
+    await putZone({ id: a.id, name: a.name, ring: a.ring, bbox: a.bbox, created: new Date().toISOString(), auto: true });
+    made++;
+  }
+  const changed = assignZones(inBox);
+  if (changed.length) await putHouses(changed);
+  return made;
 }
 
 /** In Closest houses, keep houses loaded ahead of the rep as they walk. */
@@ -1648,7 +1714,7 @@ function openSettings() {
         fileBtn('Restore a backup', '.json,application/json', restoreBackup),
         fileBtn('Import county houses (GeoJSON or zipped shapefile)', '.geojson,.json,.zip', importCounty),
         el('button', { class: 'btn danger', type: 'button', text: 'Delete everything', onclick: deleteEverything }))),
-    el('p', { class: 'note', id: 'app-version', text: `Knock version ${APP_VERSION}. Map and houses © OpenStreetMap contributors. Satellite photos: USGS / USDA NAIP. Free and open data.` }));
+    el('p', { class: 'note', id: 'app-version', text: `Knock version ${APP_VERSION}. Map and houses © OpenStreetMap contributors. Addresses: City of Nampa and Ada County. Satellite photos: USGS / USDA NAIP. Free and open data.` }));
 }
 
 const DEFAULT_NUM = { yellowDays: 14, redDays: 180 };
