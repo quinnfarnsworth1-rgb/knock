@@ -101,6 +101,8 @@ Pick **Today**, **7 days**, **30 days** or **All**, then read top to bottom:
 
 Everything lives on the phone. Use **Settings → Back up** often (weekly is good). It saves a file you can restore on a new phone. **Export spreadsheet (CSV)** gives a sheet of every knocked house and lead.
 
+Updates install themselves: open the app with signal and it reloads onto the new version within a few seconds. **Settings** shows the version number at the bottom.
+
 Offline: once the app has loaded, it opens and logs doors with no signal. Map tiles you've already viewed are kept. Loading a new zone's houses and voice transcription need signal.
 
 ## For Claude Code / developers
@@ -124,7 +126,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 Tests:
 ```
 npm test            # 21 logic tests (Node 18+)
-npm run e2e         # 129 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run e2e         # 133 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

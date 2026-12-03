@@ -1,6 +1,6 @@
 // Offline support: the app itself is cached on first load, and map tiles you
 // have looked at are kept so the map still draws with no signal.
-const VERSION = 'knock-v6';
+const VERSION = 'knock-v7'; // keep in step with APP_VERSION in js/main.js
 const APP = [
   './', 'index.html', 'scott.html', 'styles.css', 'manifest.webmanifest',
   'js/main.js', 'js/util.js', 'js/geo.js', 'js/model.js', 'js/store.js', 'js/osm.js', 'js/importer.js',
@@ -13,13 +13,23 @@ const TILES = 'knock-tiles';
 const MAX_TILES = 4000;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own copy of each file (GitHub Pages lets it keep one
+  // for 10 minutes), so a new version never stores the old version's files.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== VERSION && k !== TILES) await caches.delete(k);
+    const old = (await caches.keys()).filter((k) => k !== VERSION && k !== TILES);
+    for (const k of old) await caches.delete(k);
     await self.clients.claim();
+    // An update: reload the open app so the new version shows at once, not on the next
+    // open. Scott's page is left alone (he may be typing an amount).
+    if (old.length) {
+      for (const c of await self.clients.matchAll({ type: 'window' })) {
+        if (!new URL(c.url).pathname.endsWith('scott.html') && c.navigate) c.navigate(c.url).catch(() => {});
+      }
+    }
   })());
 });
 
@@ -35,7 +45,7 @@ self.addEventListener('fetch', (e) => {
 async function app(req, e) {
   const cache = await caches.open(VERSION);
   const hit = await cache.match(req, { ignoreSearch: true });
-  const fresh = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
+  const fresh = fetch(new Request(req.url, { cache: 'no-cache' })).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
   if (hit) { e.waitUntil(fresh); return hit; }
   const res = await fresh;
   if (res) return res;

@@ -7,14 +7,15 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
 npm test           # 21 logic tests
-npm run e2e        # 129 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run e2e        # 133 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
 `node demo/build.mjs` also writes `demo/knock-demo.html` and `demo/files.json`: the same demo built for the Claude artifact viewer, using a content-hashed folder per build. That viewer refuses older Safari versions ("This browser isn't supported"). When that happens, use Chrome or `npm run demo`.
 Run both test suites after every change. Add an e2e check for every new behaviour.
 
-**Live app:** https://quinnfarnsworth1-rgb.github.io/knock/ (GitHub Pages, `main` branch, root). A push to `main` deploys it in about a minute. Bump `VERSION` in `sw.js` so phones pick up the change.
+**Live app:** https://quinnfarnsworth1-rgb.github.io/knock/ (GitHub Pages, `main` branch, root). A push to `main` deploys it in about a minute. To ship a change, bump `VERSION` in `sw.js` **and** `APP_VERSION` in `js/main.js` to the same number (an e2e check fails if they differ). Settings shows "Knock version N", so the owner can tell which version the phone runs.
+Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages lets the browser keep files 10 minutes, which once left a phone on the old code), then reloads the open app. The e2e update check runs without request mocks because Playwright turns the HTTP cache off when routing.
 
 ## Working with the owner
 - Do nearly everything yourself. When the owner has to do something (an account, an approval), send a direct link that lands on the exact button to press. Don't send instructions to go find things.
@@ -62,4 +63,4 @@ Practice and every demo build store their data in the `knock-practice` IndexedDB
 - `js/analyze.js`, `js/voice.js`: hands-free voice
 - `scott.html`: Scott's Sold / Not sold page
 - `demo/`: the artifact demo (fake GPS, mic and neighbourhood)
-- `sw.js`: offline cache. Bump `VERSION` when shipping changes.
+- `sw.js`: offline cache and updates. Bump `VERSION` (and `APP_VERSION` in `js/main.js`) when shipping changes.

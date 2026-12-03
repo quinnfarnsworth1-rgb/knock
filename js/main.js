@@ -10,6 +10,9 @@ import { VoiceEngine } from './voice.js';
 import { computeStats, RANGES, rangeStart } from './stats.js';
 import { barList, donut, ring, hourBars } from './charts.js';
 
+// Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
+const APP_VERSION = 7;
+
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
 const LOCK_RELEASE_M = 70;  // a picked house stays picked until you walk this far away
@@ -65,6 +68,14 @@ function registerSW() {
   if (window.__knockDemo && !window.__knockPractice) return; // the stand-alone demo never installs the real app's offline cache
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode unavailable', e));
+    // A new version has taken over (sw.js reloads open pages itself). If this browser
+    // can't do that, reload here so the new version shows straight away.
+    let had = !!navigator.serviceWorker.controller, leaving = false;
+    window.addEventListener('pagehide', () => { leaving = true; });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) { had = true; return; } // first install: this page is already the newest
+      setTimeout(() => { if (!leaving) location.reload(); }, 1500);
+    });
   }
 }
 
@@ -1360,7 +1371,7 @@ function openSettings() {
         fileBtn('Restore a backup', '.json,application/json', restoreBackup),
         fileBtn('Import county houses (GeoJSON or zipped shapefile)', '.geojson,.json,.zip', importCounty),
         el('button', { class: 'btn danger', type: 'button', text: 'Delete everything', onclick: deleteEverything }))),
-    el('p', { class: 'note', text: 'Map and houses © OpenStreetMap contributors. Free and open data.' }));
+    el('p', { class: 'note', id: 'app-version', text: `Knock version ${APP_VERSION}. Map and houses © OpenStreetMap contributors. Satellite photos: USGS / USDA NAIP. Free and open data.` }));
 }
 
 const DEFAULT_NUM = { yellowDays: 14, redDays: 180 };

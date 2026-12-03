@@ -5,6 +5,7 @@ process.env.TZ = 'America/Boise'; // same clock as the browser below
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 
@@ -627,6 +628,55 @@ function watchErrors(p) {
     check('With no signal houses still draw on the map', await K(() => window.__knock.R.layers.houses.getLayers().length > 10));
     await ctx.setOffline(false);
     await ctx.close();
+
+    // ================= A new version reaches the phone by itself =================
+    // A copy of the site served like GitHub Pages (the browser may keep each file 10 minutes),
+    // so the test can ship a new version while the app is open.
+    const UPD = fs.mkdtempSync(path.join(os.tmpdir(), 'knock-update-'));
+    fs.cpSync(ROOT, UPD, { recursive: true, filter: (f) => !['node_modules', 'tests', '.git'].includes(path.relative(ROOT, f).split(path.sep)[0]) });
+    const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+    const updServer = http.createServer((req, res) => {
+      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (p.endsWith('/')) p += 'index.html';
+      const f = path.join(UPD, p);
+      if (!f.startsWith(UPD) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' });
+      fs.createReadStream(f).pipe(res);
+    });
+    await new Promise((r) => updServer.listen(PORT + 1, r));
+    try {
+      // No faked requests here: Playwright turns the browser's cache off whenever it fakes
+      // any, and that cache is what this test is about. No map tiles, so nothing goes out.
+      ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['geolocation'], geolocation: { latitude: start.lat, longitude: start.lng }, timezoneId: 'America/Boise' });
+      await ctx.addInitScript(() => { window.__knockNoNav = true; window.__knockNoTiles = true; });
+      page = await ctx.newPage();
+      watchErrors(page);
+      await page.goto(`http://localhost:${PORT + 1}/`);
+      await waitFor(() => window.__knock && window.__knock.R.map);
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await page.reload();
+      await waitFor(() => window.__knock && window.__knock.R.map && !!navigator.serviceWorker.controller, null, 5000);
+      const swFile = path.join(UPD, 'sw.js'), mainFile = path.join(UPD, 'js', 'main.js');
+      fs.writeFileSync(swFile, fs.readFileSync(swFile, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = 'knock-v999'"));
+      fs.writeFileSync(mainFile, fs.readFileSync(mainFile, 'utf8').replace(/const APP_VERSION = \d+;/, 'const APP_VERSION = 999;'));
+      await page.evaluate(() => { window.__oldPage = true; });
+      const reloaded = page.waitForEvent('load', { timeout: 20000 }).then(() => true, () => false);
+      await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
+      const didReload = await reloaded;
+      await waitFor(() => window.__knock && window.__knock.R.map, null, 8000);
+      check('A new version reloads the open app by itself', didReload && (await K(() => !window.__oldPage)));
+      await page.click('#gear');
+      await waitFor(() => !!document.getElementById('app-version'));
+      check('After an update the app runs the new version (shown in Settings)', (await text('#app-version')).startsWith('Knock version 999.'));
+      check('The old version\'s offline copy is cleared', JSON.stringify(await K(async () => (await caches.keys()).filter((k) => k.startsWith('knock-v')))) === '["knock-v999"]');
+      await ctx.close();
+    } finally {
+      updServer.close();
+      fs.rmSync(UPD, { recursive: true, force: true });
+    }
+    const swVer = (fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').match(/const VERSION = 'knock-v(\d+)'/) || [])[1];
+    const appVer = (fs.readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8').match(/const APP_VERSION = (\d+);/) || [])[1];
+    check('The app and its offline copy carry the same version number', !!swVer && swVer === appVer, `sw.js ${swVer}, main.js ${appVer}`);
 
     // ---- The demo also runs as a plain page on a computer (npm run demo), no Claude viewer needed ----
     ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'America/Boise' });
