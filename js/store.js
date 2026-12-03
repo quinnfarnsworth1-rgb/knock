@@ -8,7 +8,8 @@ export const DEFAULT_SETTINGS = {
   scottName: 'Scott',
   scottEmail: '',
   scottPhone: '',
-  directions: false, // Next shows the way on the app's own map; on = also open Google Maps
+  directions: false, // (old setting, replaced by mapsOnNext)
+  mapsOnNext: 'far', // open Google Maps on Next: 'never' | 'far' (over ¼ mile) | 'always'
   handsFree: false,
   kwNext: 'next door',
   kwNoAnswer: 'no answer',

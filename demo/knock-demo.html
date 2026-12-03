@@ -19,16 +19,16 @@
     var b = document.createElement('b'); b.textContent = 'The demo didn\'t start';
     var p = document.createElement('div'); p.textContent = 'Please screenshot this and send it to Claude.';
     var pre = document.createElement('pre');
-    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild bbf39fce4e4';
+    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b7fb5a9da75';
     var again = document.createElement('button'); again.textContent = 'Try again'; again.onclick = function () { location.reload(); };
     box.append(b, p, pre, again);
     document.body.append(box);
   }, 12000);
 })();
 </script>
-<link rel="stylesheet" href="bbf39fce4e4/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="bbf39fce4e4/styles.css">
-<link rel="stylesheet" href="bbf39fce4e4/demo/demo.css">
+<link rel="stylesheet" href="b7fb5a9da75/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="b7fb5a9da75/styles.css">
+<link rel="stylesheet" href="b7fb5a9da75/demo/demo.css">
 <div id="app">
   <main class="views">
     <!-- 1. Knock: the only screen used at the door -->
@@ -76,6 +76,10 @@
             <button id="house-address" class="address" type="button"></button>
             <p id="house-sub" class="house-sub"></p>
           </div>
+          <button id="directions" class="nosolicit directions hidden" type="button" aria-label="Directions to this house in Google Maps">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 21.2 12 12 21.2 2.8 12z" stroke-width="2" stroke-linejoin="round" fill="none"/><path d="M9 14.5v-2.2c0-.8.6-1.4 1.4-1.4h4.1M13 8.9l2 2-2 2" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            <span>Directions</span>
+          </button>
           <button id="nosolicit" class="nosolicit" type="button" aria-pressed="false" aria-label="No soliciting sign: mark this house red">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke-width="2"/><path d="M6 6l12 12" stroke-width="2" stroke-linecap="round"/></svg>
             <span>No<br>soliciting</span>
@@ -161,7 +165,7 @@
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <input id="file-input" type="file" class="hidden">
 
-<script src="bbf39fce4e4/demo/setup.js"></script>
-<script src="bbf39fce4e4/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="bbf39fce4e4/js/main.js"></script>
-<script type="module" src="bbf39fce4e4/demo/demo.js"></script>
+<script src="b7fb5a9da75/demo/setup.js"></script>
+<script src="b7fb5a9da75/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="b7fb5a9da75/js/main.js"></script>
+<script type="module" src="b7fb5a9da75/demo/demo.js"></script>

@@ -14,7 +14,7 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -542,7 +542,7 @@ function renderBar() {
     start.classList.toggle('next', pick);
     start.classList.toggle('closest', !pick); start.classList.toggle('start-alt', !pick);
     $('#start-draw').classList.toggle('hidden', pick || !!window.__knockDemo);
-    for (const x of [outcomes, drop, next, nos]) x.classList.add('hidden');
+    for (const x of [outcomes, drop, next, nos, $('#directions')]) x.classList.add('hidden');
     start.classList.remove('hidden');
     $('#practice-start').classList.toggle('hidden', !!window.__knockDemo);
     return;
@@ -559,6 +559,7 @@ function renderBar() {
     if (R.pos) { const d = dist(R.pos, h); if (d > 25) line += ' · ' + fmtDist(d) + ' away'; }
     sub.append(line);
     outcomes.classList.remove('hidden'); nos.classList.remove('hidden');
+    $('#directions').classList.toggle('hidden', !(R.pos && dist(R.pos, h) > MAPS_BUTTON_M));
     const signed = h.outcome === 'no' && h.reason === NO_SOLICITING;
     for (const b of outcomes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(h.outcome === b.dataset.o && !(signed && b.dataset.o === 'no')));
     nos.setAttribute('aria-pressed', String(signed));
@@ -566,7 +567,7 @@ function renderBar() {
   } else {
     addr.textContent = R.pos ? 'No house here' : R.gpsError ? 'Location is off' : 'Finding your location…';
     sub.textContent = R.pos ? 'Tap a house on the map, or drop a pin where you stand.' : R.gpsError || 'Or tap a house on the map.';
-    outcomes.classList.add('hidden'); nos.classList.add('hidden');
+    outcomes.classList.add('hidden'); nos.classList.add('hidden'); $('#directions').classList.add('hidden');
     drop.classList.remove('hidden');
     drop.textContent = R.pos ? 'Drop a pin here' : 'Drop a pin at the map center';
   }
@@ -819,13 +820,21 @@ async function goNext() {
     if (!R.map.getBounds().pad(-0.15).contains(b)) R.map.fitBounds(b, { padding: [70, 70], maxZoom: 18, animate: true });
   } else R.map.panTo(to);
   if (window.__knockWalk) window.__knockWalk(c.h); // practice mode walks you there
-  if (S.settings.directions) openDirections(c.h);
-  else if (c.mode === 'outside') toast('This area is done. On to the closest street that isn\'t.');
-  else if (R.pos && c.d > 400) toast(`That's ${fmtDist(c.d)} away. For driving directions, tap the address, then Directions.`, { ms: 6000 });
+  // Next door, the line on the map is enough. Far away (a new street or neighborhood), Maps.
+  const far = !!R.pos && c.d > MAPS_AUTO_M;
+  const maps = S.settings.mapsOnNext || 'far';
+  if (c.mode === 'outside') toast('This area is done. On to the closest street that isn\'t.');
+  if (maps === 'always' || (maps === 'far' && far)) openDirections(c.h);
+  else if (far) toast(`That's ${fmtDist(c.d)} away.`, { ms: 8000, action: 'Directions', onAction: () => openDirections(c.h) });
 }
 
+// How far before Maps helps: the Directions button shows past ~500 ft, Next opens Maps by
+// itself past ¼ mile ("When far"), and the directions are for driving past ½ mile.
+const MAPS_BUTTON_M = 150, MAPS_AUTO_M = 400, MAPS_DRIVE_M = 800;
+
 function openDirections(h) {
-  openExternal(`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}&travelmode=walking`, true);
+  const mode = R.pos && dist(R.pos, h) > MAPS_DRIVE_M ? 'driving' : 'walking';
+  openExternal(`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}&travelmode=${mode}`, true);
 }
 
 /** Every link that leaves the app goes through here (Maps, Calendar, texts, email). */
@@ -1791,6 +1800,13 @@ function openSettings() {
     i.addEventListener('change', () => { st[key] = i.checked; saveSettings(); onChange && onChange(i.checked); });
     return el('label', { class: 'check' }, i, label);
   };
+  const choice = (label, key, options, note) => {
+    const wrap = el('div', { class: 'segmented', role: 'group', 'aria-label': label });
+    const draw = () => { for (const b of wrap.children) b.setAttribute('aria-selected', String(b.dataset.v === st[key])); };
+    for (const [v, t] of options) wrap.append(el('button', { type: 'button', text: t, 'data-v': v, onclick: () => { st[key] = v; saveSettings(); draw(); } }));
+    draw();
+    return [el('label', { text: label }), wrap, note ? el('p', { class: 'note', text: note }) : null];
+  };
   const fileBtn = (label, accept, handler) => el('button', { class: 'btn ghost', type: 'button', text: label, onclick: () => pickFile(accept, handler) });
 
   openSheet('Settings', null,
@@ -1798,7 +1814,8 @@ function openSettings() {
     el('div', { class: 'section' }, el('h4', { text: 'Scott' }), ...text('Name', 'scottName'), ...text('Mobile', 'scottPhone', 'tel'), ...text('Email', 'scottEmail', 'email')),
     el('div', { class: 'section' }, el('h4', { text: 'Knocking' }),
       el('label', { text: 'City you knock in' }), cityRow(),
-      check('Next also opens Google Maps (walking directions)', 'directions'),
+      ...choice('Open Google Maps on Next', 'mapsOnNext', [['never', 'Never'], ['far', 'When far'], ['always', 'Every house']],
+        '"When far": only when the next house is over ¼ mile away (driving directions past ½ mile). Next door, the line on the map shows the way. A Directions button shows by the address when a house is over 500 ft away.'),
       ...text('Try no-answers again after (days)', 'yellowDays', 'number'), ...text('Try old nos again after (days)', 'redDays', 'number')),
     el('div', { class: 'section' }, el('h4', { text: 'Voice keywords' }),
       el('p', { class: 'note', text: 'Say these on their own. Knock never speaks out loud and keeps no audio, only the words it heard.' }),
@@ -2062,6 +2079,7 @@ function bindUI() {
   $('#practice-start').addEventListener('click', () => openPractice());
   $('#practice-leave').addEventListener('click', () => leavePractice());
   $('#house-address').addEventListener('click', () => { const h = currentHouse(); if (h) openHouse(h); });
+  $('#directions').addEventListener('click', () => { const h = currentHouse(); if (h) openDirections(h); });
   $('#zone-chip').addEventListener('click', openZones);
   $('#filter-chip').addEventListener('click', () => setFilter('all'));
   $('#gear').addEventListener('click', openSettings);

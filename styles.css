@@ -164,6 +164,8 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 9px; font-size: 10.5px; font-weight: 650; line-height: 1.1; text-align: center;
 }
 .nosolicit svg { width: 20px; height: 20px; fill: none; }
+.directions { background: var(--accent-soft); color: var(--navy); }
+.house-head .directions + .nosolicit { margin-left: -4px; }
 .nosolicit[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger-fg); }
 
 .outcomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
