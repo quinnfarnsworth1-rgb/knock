@@ -13,7 +13,7 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -524,12 +524,16 @@ function renderBar() {
   const outcomes = $('#outcomes'), drop = $('#drop-pin'), start = $('#start-zone'), next = $('#next');
 
   renderCityWarn();
-  if (!S.zones.size && !S.houses.size) {
+  const empty = !S.zones.size && !S.houses.size;
+  $('#house-bar').classList.toggle('is-empty', empty);
+  renderQuick();
+  if (empty) {
     const pick = needCity();
-    addr.textContent = pick ? 'Start by picking your city' : 'Where do you want to knock?';
-    sub.textContent = pick ? 'You\'ll see its city limits, and only houses inside them load.' : `Pick a neighborhood near you${S.city ? ' in ' + S.city.name : ''}, or just go door to door.`;
-    start.querySelector('.next-label').textContent = pick ? 'Pick your city' : 'Pick a neighborhood';
-    $('#start-closest').classList.toggle('hidden', pick);
+    addr.textContent = pick ? 'Start by picking your city' : 'Ready to knock?';
+    sub.textContent = pick ? 'You\'ll see its city limits, and only houses inside them load.' : 'Tap how long. Next takes you to the closest house, street by street.';
+    start.querySelector('.next-label').textContent = pick ? 'Pick your city' : 'Or pick a neighborhood';
+    start.classList.toggle('next', pick);
+    start.classList.toggle('closest', !pick); start.classList.toggle('start-alt', !pick);
     $('#start-draw').classList.toggle('hidden', pick || !!window.__knockDemo);
     for (const x of [outcomes, drop, next, nos]) x.classList.add('hidden');
     start.classList.remove('hidden');
@@ -537,7 +541,7 @@ function renderBar() {
     return;
   }
   start.classList.add('hidden'); next.classList.remove('hidden');
-  $('#start-closest').classList.add('hidden'); $('#start-draw').classList.add('hidden');
+  $('#start-draw').classList.add('hidden');
   $('#practice-start').classList.add('hidden');
 
   if (h) {
@@ -577,14 +581,41 @@ function runCounts(run) {
   return { doors, answered, yeses };
 }
 
-function startRun(minutes) {
+function startRun(minutes, { quiet = false } = {}) {
   const now = Date.now();
   S.ui.run = { start: new Date(now).toISOString(), endsAt: new Date(now + minutes * 60000).toISOString(), minutes, prompted: false };
   saveUi();
   closeSheet();
   switchTab('knock');
   renderRunPill();
-  toast(`Run started: ${fmtMinutes(minutes)}. Next takes you house to house until time's up.`, { ms: 5000 });
+  if (!quiet) toast(`Run started: ${fmtMinutes(minutes)}. Next takes you house to house until time's up.`, { ms: 5000 });
+}
+
+/** The one-tap start buttons: the big 1½ h / 2 h on a new app, the slim "Start a run" row otherwise. */
+function renderQuick() {
+  const empty = !S.zones.size && !S.houses.size;
+  $('#quick-start').classList.toggle('hidden', !empty || needCity());
+  $('#run-quick').classList.toggle('hidden', empty || !!activeRun() || !!R.drawing);
+}
+
+/**
+ * One tap: start the timer and knock from right here. Keeps a neighborhood the rep picked;
+ * otherwise it's Closest houses, loading the houses around them if they aren't loaded yet.
+ */
+async function quickStart(minutes) {
+  if (needCity()) { openCityPicker(); return; }
+  if (activeRun()) { openRunSheet(false); return; }
+  const zone = S.ui.mode !== 'closest' && S.ui.zoneId && S.zones.get(S.ui.zoneId);
+  if (!zone) { S.ui.mode = 'closest'; S.ui.zoneId = null; saveUi(); }
+  startRun(minutes, { quiet: true });
+  renderAll();
+  const ref = R.pos || mapCenter();
+  if (!zone && !covered(S.ui.loaded, ref.lat, ref.lng, 250)) await loadAround(ref);
+  renderAll();
+  const where = zone ? ` in ${zone.name}` : '';
+  if (nextCandidate()) toast(`${fmtMinutes(minutes)} run started${where}. Tap Next for the closest house.`, { ms: 5000 });
+  else if (R.pos && S.city && !inCity(R.pos)) toast(`Timer's on. You're outside ${S.city.name} city limits, so houses load once you're inside the dashed line.`, { ms: 8000 });
+  else if (!aroundFailedAt || Date.now() - aroundFailedAt > 5000) toast('Timer\'s on. The map has no houses right here yet: drop a pin at each door, or move the map and tap Next.', { ms: 8000 });
 }
 
 function extendRun(minutes) {
@@ -616,6 +647,7 @@ function renderRunPill() {
   const pill = $('#run-pill');
   const run = activeRun();
   document.body.classList.toggle('has-run', !!run);
+  renderQuick();
   if (!run) { pill.classList.add('hidden'); return; }
   const left = Math.ceil((new Date(run.endsAt).getTime() - Date.now()) / 60000);
   const c = runCounts(run);
@@ -653,7 +685,7 @@ function openRunPicker() {
   const run = activeRun();
   if (run) { openRunSheet(false); return; }
   openSheet('Start a run', 'Pick how long you\'re knocking. Next keeps taking you to the closest house, street after street, until time\'s up.',
-    el('div', { class: 'chips' }, [[30, '30 min'], [60, '1 h'], [90, '1½ h'], [120, '2 h'], [180, '3 h']].map(([m, label]) => el('button', { type: 'button', text: label, onclick: () => startRun(m) }))));
+    el('div', { class: 'chips time-chips' }, TIMES.map(([m, label]) => el('button', { type: 'button', text: label, onclick: () => { closeSheet(); quickStart(m); } }))));
 }
 
 function nextCandidate() {
@@ -1858,7 +1890,9 @@ function bindUI() {
   $('#next').addEventListener('click', goNext);
   $('#drop-pin').addEventListener('click', dropPin);
   $('#start-zone').addEventListener('click', () => (needCity() ? openCityPicker() : startNeighborhoods()));
-  $('#start-closest').addEventListener('click', startClosest);
+  for (const b of document.querySelectorAll('#quick-start button, #run-quick button')) {
+    b.addEventListener('click', () => (b.dataset.min === 'other' ? openRunPicker() : quickStart(Number(b.dataset.min))));
+  }
   $('#start-draw').addEventListener('click', startDraw);
   $('#practice-start').addEventListener('click', () => openPractice());
   $('#practice-leave').addEventListener('click', () => leavePractice());
@@ -1892,7 +1926,7 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };

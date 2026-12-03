@@ -158,7 +158,7 @@ function watchErrors(p) {
     check('The city list has the Treasure Valley cities', ['Nampa', 'Caldwell', 'Meridian', 'Boise', 'Eagle', 'Kuna'].every((n) => cityNames.some((t) => t.startsWith(n))), cityNames.length + ' cities');
     await shot('01b-city-picker');
     await sheetButton('Knock anywhere (no city limits)');
-    check('Without a city, the app asks where to knock', (await text('#house-address')) === 'Where do you want to knock?');
+    check('Without a city, the app asks how long to knock', (await text('#house-address')) === 'Ready to knock?');
     await page.click('#start-draw');
     check('Draw mode shows its bar', await page.locator('#draw-bar').isVisible());
     await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 16, { animate: false }), [at(125, 50).lat, at(125, 50).lng]);
@@ -718,7 +718,7 @@ function watchErrors(p) {
     await waitFor(() => !!document.querySelector('#sheet .option'));
     await sheetButton('Knock anywhere (no city limits)');
     await gps(0, 20);
-    check('The start screen offers neighborhoods or closest houses', (await text('#house-address')) === 'Where do you want to knock?' && (await page.locator('#start-closest').isVisible()));
+    check('The start screen offers one-tap 1½ h and 2 h, or a neighborhood', (await text('#house-address')) === 'Ready to knock?' && (await page.locator('#quick-start button').count()) === 2 && (await page.locator('#quick-start').isVisible()) && (await text('#start-zone')).includes('Or pick a neighborhood'));
     await shot('start-modes');
     await page.click('#start-zone');
     await waitFor(() => /How long/.test(document.getElementById('sheet').innerText));
@@ -752,6 +752,49 @@ function watchErrors(p) {
     const boxes = await K(() => (window.__knock.S.ui.loaded || []).length);
     await K(([la, ln]) => window.__knock.setPos(la, ln, 8), [at(2500, 0).lat, at(2500, 0).lng]);
     check('Walking past the loaded houses loads more ahead of you', await waitFor((n) => (window.__knock.S.ui.loaded || []).length > n, boxes, 6000));
+    await ctx.close();
+
+    // ================= One tap to start: 1½ h or 2 h from where you stand =================
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['geolocation'],
+      geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 }, serviceWorkers: 'block', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    await ctx.addInitScript(FAKE_SPEECH);
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    check('Before a city is picked, the one-tap buttons wait', !(await page.locator('#quick-start').isVisible()));
+    await page.click('#start-zone');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await sheetButton('Knock anywhere (no city limits)');
+    await gps(0, 20);
+    await shot('quick-start');
+    await page.locator('#quick-start button', { hasText: '2 hours' }).click();
+    check('One tap on 2 hours starts a 2-hour run', await waitFor(() => (window.__knock.S.ui.run || {}).minutes === 120, null, 4000));
+    check('...loads the houses around you without drawing or picking', await waitFor(() => window.__knock.S.houses.size === 44, null, 8000));
+    check('...in Closest houses', (await K(() => window.__knock.S.ui.mode)) === 'closest' && (await K(() => window.__knock.S.ui.zoneId)) === null);
+    await waitFor(() => !document.getElementById('next').classList.contains('hidden'));
+    check('...and the run pill shows the time left', /1(19|20) min left/.test(await text('#run-pill')));
+    check('While a run is on, the start row is hidden', !(await page.locator('#run-quick').isVisible()));
+    const expectNext = await K(() => { const k = window.__knock; return { id: k.nextCandidate().h.id, cur: k.R.current && k.S.houses.get(k.R.current).address }; });
+    await page.click('#next');
+    check('Next then goes to the closest house', (await K(() => window.__knock.R.current)) === expectNext.id && /W Elm St/.test(await text('#house-address')), JSON.stringify(expectNext));
+    await shot('quick-start-running');
+    await page.click('#run-pill');
+    await sheetButton('End run');
+    check('After a run, a slim "Start a run" row offers 1½ h and 2 h', await page.locator('#run-quick').isVisible() && /Start a run\s*1½ h\s*2 h/.test(await text('#run-quick')));
+    await shot('quick-start-row');
+    const areaPick = await K(() => [...window.__knock.S.zones.values()].find((z) => z.auto).id);
+    await K((id) => { const k = window.__knock; k.S.ui.mode = 'areas'; k.S.ui.zoneId = id; }, areaPick);
+    await page.locator('#run-quick button', { hasText: '1½ h' }).click();
+    check('One tap on 1½ h starts a run in the neighborhood you picked', (await K(() => (window.__knock.S.ui.run || {}).minutes)) === 90 && (await K(() => window.__knock.S.ui.zoneId)) === areaPick);
+    await page.click('#run-pill');
+    await sheetButton('End run');
+    await page.locator('#run-quick button', { hasText: 'Other' }).click();
+    await sheetButton('3 h');
+    check('Other lets you pick any length', (await K(() => (window.__knock.S.ui.run || {}).minutes)) === 180);
     await ctx.close();
 
     // ================= A new version reaches the phone by itself =================

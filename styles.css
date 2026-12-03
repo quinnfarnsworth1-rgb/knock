@@ -188,6 +188,18 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
   min-height: 60px; font-size: 18px; font-weight: 700; touch-action: manipulation; padding: 8px 18px;
 }
 .closest { background: var(--surface-2); color: var(--text); border: 1.5px solid var(--line); margin-top: 8px; }
+.house-bar.is-empty .house-sub { white-space: normal; }
+.quick-start { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.quick-start .big { justify-content: space-between; gap: 8px; min-height: 66px; padding: 8px 14px; }
+.quick-start .next-label { font-size: 20px; }
+.start-alt { justify-content: center; min-height: 52px; font-size: 16px; margin-top: 0; }
+.run-quick { display: flex; align-items: center; gap: 6px; margin-top: -4px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.run-quick span { margin-right: auto; }
+.run-quick button {
+  border: 1.5px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 999px;
+  padding: 7px 14px; font-size: 15px; font-weight: 700; touch-action: manipulation;
+}
+.run-quick button[data-min="other"] { font-weight: 600; color: var(--muted); }
 .option .fits { flex: none; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
 .area-list { margin-top: 10px; }
 .time-chips button { font-size: 17px; padding: 11px 16px; }

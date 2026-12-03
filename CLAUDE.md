@@ -7,7 +7,7 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
 npm test           # 24 logic tests
-npm run e2e        # 159 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run e2e        # 169 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -28,6 +28,7 @@ Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages le
 - **Next** goes to the closest unknocked house and works street by street. When a zone is done it moves to the closest next zone. It must never jump to a random house. New owners (★) get only a 10 m bonus.
 - **City limits:** the owner may only knock inside one city (Nampa). The first step is "Pick your city"; outside the limits the map is shaded, houses don't load, Next never goes there, white to-knock dots aren't drawn, and a red "Outside <city> city limits" pill shows. County pockets (holes) count as outside. "Knock anywhere" turns it off (`settings.anyCity`).
 - **No drawing zones by default** (the owner said drawing takes too long). Two modes: **Pick a neighborhood** (pick a time, then tap one of the ready-made areas listed nearby with houses, time and distance; sort Closest / Most houses) and **Closest houses** (no zone; Next = closest unknocked house; more houses load ahead as the rep walks). Drawing a zone is still there as "Or draw your own zone". Areas come from `js/areas.js`: 250 m squares on a fixed grid (ids `area-<row>-<col>`, zones with `auto: true`), loaded 1.5 km at a time around the rep (`loadAround`), named after the main street, at least 6 houses. A picked area stays picked while walking (GPS only switches zones the rep drew). Auto-area outlines are drawn only for the current one.
+- **One tap to start** (the owner wants to "just click and start"): a new app shows big **1½ hours** / **2 hours** buttons that start a timed run in Closest houses from where the rep stands (`quickStart`), loading houses around them. Whenever no run is on, a slim "Start a run: 1½ h · 2 h · Other" row sits under Next; it keeps a picked neighborhood, otherwise switches to Closest houses.
 - **Runs** are timed (30 min to 3 h), not a door count. When time is up the rep chooses Keep going (+30 min) or Finish.
 - **Stats:** keep them simple and calm, with circle charts. The order is:
   1. a doughnut of doors (no answer / no / yes)

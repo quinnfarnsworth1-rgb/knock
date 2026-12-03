@@ -37,7 +37,8 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
 
 1. Tap **Pick your city** and choose the city you're allowed to knock in (for example Nampa). Its city limits show as a purple dashed line, and everything outside is shaded grey. Houses outside the line never load, **Next** never sends you there, and a red **Outside Nampa city limits** warning shows if you walk out. County pockets inside the city (shaded islands) count as outside. Change it any time in **Settings** or the zone menu.
 2. Open **Settings** (gear icon). Enter your name, your mobile, and Scott's mobile and/or email.
-3. Choose how to knock. There's no zone to draw:
+3. Tap **1½ hours** or **2 hours**. That's it: the timer starts, the houses around you load, and **Next** takes you to the closest house, street by street. Next time you open the app, the same buttons sit under **Next** ("Start a run: 1½ h · 2 h").
+4. Or choose another way to knock. There's no zone to draw:
    - **Pick a neighborhood:** pick how long you're knocking (30 min to 3 h). The app loads the houses around you and lists the neighborhoods nearby, each named after its main street, with how many houses, about how long they take at your pace, and how far away they are. **Closest** or **Most houses** sorts them, and **Fits** marks ones with enough doors for your time. Tap one and **Next** takes you door to door inside it, then on to the closest neighborhood next to it.
    - **Closest houses:** just go. **Next** always takes you to the closest house you haven't knocked, and more houses load ahead of you as you walk.
    - You can still draw your own zone ("Or draw your own zone"). Switch any time from the top-left button (**Where to knock**).
@@ -134,7 +135,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 Tests:
 ```
 npm test            # 24 logic tests (Node 18+)
-npm run e2e         # 159 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run e2e         # 169 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

@@ -19,16 +19,16 @@
     var b = document.createElement('b'); b.textContent = 'The demo didn\'t start';
     var p = document.createElement('div'); p.textContent = 'Please screenshot this and send it to Claude.';
     var pre = document.createElement('pre');
-    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b6306cfefc4';
+    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b67678cc68d';
     var again = document.createElement('button'); again.textContent = 'Try again'; again.onclick = function () { location.reload(); };
     box.append(b, p, pre, again);
     document.body.append(box);
   }, 12000);
 })();
 </script>
-<link rel="stylesheet" href="b6306cfefc4/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="b6306cfefc4/styles.css">
-<link rel="stylesheet" href="b6306cfefc4/demo/demo.css">
+<link rel="stylesheet" href="b67678cc68d/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="b67678cc68d/styles.css">
+<link rel="stylesheet" href="b67678cc68d/demo/demo.css">
 <div id="app">
   <main class="views">
     <!-- 1. Knock: the only screen used at the door -->
@@ -96,8 +96,11 @@
           </button>
         </div>
         <button id="drop-pin" class="big drop hidden" type="button">Drop a pin here</button>
+        <div id="quick-start" class="quick-start hidden">
+          <button class="big next" type="button" data-min="90"><span class="next-text"><span class="next-label">1½ hours</span><span class="next-sub">Start here</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" class="fill"/></svg></button>
+          <button class="big next" type="button" data-min="120"><span class="next-text"><span class="next-label">2 hours</span><span class="next-sub">Start here</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" class="fill"/></svg></button>
+        </div>
         <button id="start-zone" class="big next hidden" type="button"><span class="next-text"><span class="next-label">Draw a zone</span></span></button>
-        <button id="start-closest" class="big closest hidden" type="button"><span class="next-text"><span class="next-label">Closest houses</span><span class="next-sub">Go door to door from where you are</span></span></button>
         <button id="start-draw" class="link-btn practice-start hidden" type="button">Or draw your own zone</button>
         <button id="practice-start" class="link-btn practice-start hidden" type="button">Or practise first on a pretend neighbourhood</button>
         <button id="next" class="big next" type="button">
@@ -107,6 +110,12 @@
           </span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         </button>
+        <div id="run-quick" class="run-quick hidden">
+          <span>Start a run</span>
+          <button type="button" data-min="90">1½ h</button>
+          <button type="button" data-min="120">2 h</button>
+          <button type="button" data-min="other">Other</button>
+        </div>
       </div>
     </section>
 
@@ -152,7 +161,7 @@
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <input id="file-input" type="file" class="hidden">
 
-<script src="b6306cfefc4/demo/setup.js"></script>
-<script src="b6306cfefc4/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="b6306cfefc4/js/main.js"></script>
-<script type="module" src="b6306cfefc4/demo/demo.js"></script>
+<script src="b67678cc68d/demo/setup.js"></script>
+<script src="b67678cc68d/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="b67678cc68d/js/main.js"></script>
+<script type="module" src="b67678cc68d/demo/demo.js"></script>
