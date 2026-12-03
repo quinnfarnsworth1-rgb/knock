@@ -7,12 +7,14 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
 npm test           # 21 logic tests
-npm run e2e        # 128 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run e2e        # 129 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
 `node demo/build.mjs` also writes `demo/knock-demo.html` and `demo/files.json`: the same demo built for the Claude artifact viewer, using a content-hashed folder per build. That viewer refuses older Safari versions ("This browser isn't supported"). When that happens, use Chrome or `npm run demo`.
 Run both test suites after every change. Add an e2e check for every new behaviour.
+
+**Live app:** https://quinnfarnsworth1-rgb.github.io/knock/ (GitHub Pages, `main` branch, root). A push to `main` deploys it in about a minute. Bump `VERSION` in `sw.js` so phones pick up the change.
 
 ## Working with the owner
 - Do nearly everything yourself. When the owner has to do something (an account, an approval), send a direct link that lands on the exact button to press. Don't send instructions to go find things.
@@ -37,14 +39,18 @@ Run both test suites after every change. Add an e2e check for every new behaviou
 - The owner uses an **iPhone**. Test layouts at phone width.
 
 ## Map background
-The street map is OpenStreetMap. Satellite (the `#basemap` button) is USGS National Map imagery: public domain, no key, fine for business use. If tiles at the top zoom levels are missing (404), the layer lowers `maxNativeZoom` and scales up the sharpest level that exists. Google satellite needs a billing account, and Esri imagery needs an account for business use, so neither is used.
+The street map is OpenStreetMap. Satellite (the `#basemap` button) is free US government imagery: public domain, no key, fine for business use.
+- Zoom 15 and out: USGS National Map cached tiles (`basemap.nationalmap.gov`, `USGSImageryOnly`). These stop at zoom 16 (404 above it), so they can't be used close up.
+- Zoom 16 and in: USDA NAIP aerial photos (about 1 ft per pixel) from the USGS `USGSNAIPPlus` ImageServer. `NaipLayer` in `js/main.js` asks `exportImage` for each tile by its Web Mercator bbox, at 512 px on retina screens. `maxNativeZoom: 18` plus bilinear resampling keeps zoom 19–20 smooth instead of blocky. Tiles take about 0.5–3 s each.
+
+Google satellite needs a billing account, and Esri imagery needs an account for business use, so neither is used. Satellite tiles aren't cached offline.
 
 ## Practice mode
 The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.
 Practice and every demo build store their data in the `knock-practice` IndexedDB database and the `knock-practice-ui` localStorage key, never in `knock`, so pretend data can't mix with or wipe real data. The e2e suite checks real data is byte-for-byte unchanged after practice.
 
 ## Open items
-- Hosting the real app over https (GitHub Pages or Netlify). See the README.
+- Voice hands-free hasn't been tried on a real iPhone yet.
 - The owner wants ideas from the LDS missionaries' "My Area Book" app. Ask what they liked about it.
 - Later, not now: multiple reps each with their own account, plus an admin who can see everyone's stats and open their accounts. That needs a backend. Today everything is single-user and on the device.
 

@@ -96,11 +96,9 @@ async function fillLabeled(label, value) {
 async function mocks(context, tilePng) {
   const cors = { 'Access-Control-Allow-Origin': '*' };
   await context.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: cors, body: tilePng }));
-  // Free USGS aerial photos: pretend the sharpest level here is 18, so 19+ is "not found".
-  await context.route('https://basemap.nationalmap.gov/**', (r) => {
-    const z = +((r.request().url().match(/\/tile\/(\d+)\//) || [])[1] || 0);
-    return z >= 19 ? r.fulfill({ status: 404, body: 'Tile not found' }) : r.fulfill({ status: 200, contentType: 'image/png', body: tilePng });
-  });
+  // Free USGS aerial photos: cached tiles when zoomed out, NAIP Plus image server when zoomed in.
+  await context.route('https://basemap.nationalmap.gov/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: tilePng }));
+  await context.route('https://imagery.nationalmap.gov/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: tilePng }));
   for (const host of ['https://overpass-api.de/**', 'https://overpass.kumi.systems/**']) {
     await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(OVERPASS) }));
   }
@@ -533,9 +531,16 @@ function watchErrors(p) {
     await page.click('#basemap');
     await sleep(600);
     check('One tap switches to satellite photos', (await satImgs()) > 0 && (await K(() => window.__knock.S.ui.basemap)) === 'satellite' && (await page.getAttribute('#basemap', 'aria-pressed')) === 'true');
+    const satSources = () => K(() => [...document.querySelectorAll('#map img.leaflet-tile')].map((i) => i.src).filter((u) => u.includes('nationalmap.gov')));
     await K(() => window.__knock.R.map.setZoom(19, { animate: false }));
     await sleep(900);
-    check('Where the sharpest photos run out, it zooms the next level instead of showing blanks', (await K(() => window.__knock.R.base.options.maxNativeZoom)) === 18 && (await K(() => [...document.querySelectorAll('#map img.leaflet-tile-loaded')].some((i) => /\/tile\/18\//.test(i.src)))));
+    const close = await satSources();
+    check('Zoomed in to door level, it uses the sharp photos (about 1 ft detail)', close.length > 0 && close.every((u) => u.includes('USGSNAIPPlus/ImageServer/exportImage') && /bbox=-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+&bboxSR=3857/.test(u)), close[0]);
+    await K(() => window.__knock.R.map.setZoom(13, { animate: false }));
+    await sleep(900);
+    const far = await satSources();
+    check('Zoomed out, it uses the fast cached photos', far.length > 0 && far.some((u) => u.includes('basemap.nationalmap.gov')) && !far.some((u) => u.includes('exportImage') && !/leaflet-tile-loaded/.test(u)), far[0]);
+    await K(() => window.__knock.R.map.setZoom(18, { animate: false }));
     await page.reload();
     await waitFor(() => window.__knock && window.__knock.R.map && window.__knock.R.base);
     await sleep(600);

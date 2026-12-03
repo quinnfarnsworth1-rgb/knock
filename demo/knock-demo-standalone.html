@@ -1462,30 +1462,36 @@ function fitInitial() {
 const PIN_ICON = L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [34, 46], iconAnchor: [17, 44] });
 
 // Map background: the OpenStreetMap street map, or free US government aerial photos
-// (USGS National Map imagery, public domain: no key, no account, fine for business use).
+// (public domain: no key, no account, fine for business use). Zoomed out, the USGS
+// National Map's cached photos load fast; from zoom 16 in, the sharper NAIP Plus photos
+// (about 1 ft detail) are drawn tile by tile from the USGS image server.
+const NaipLayer = L.TileLayer.extend({
+  getTileUrl(c) {
+    const size = (2 * Math.PI * 6378137) / 2 ** c.z, o = Math.PI * 6378137;
+    const minx = -o + c.x * size, maxy = o - c.y * size;
+    const px = (window.devicePixelRatio || 1) >= 2 && c.z <= 18 ? 512 : 256; // crisper on phone screens
+    return 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'
+      + `?bbox=${minx},${maxy - size},${minx + size},${maxy}&bboxSR=3857&imageSR=3857&size=${px},${px}`
+      + '&interpolation=RSP_BilinearInterpolation&format=jpg&f=image';
+  },
+});
+const SAT_CREDIT = 'Aerial photos: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS</a> / USDA NAIP';
 const BASEMAPS = {
   street: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous',
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }),
-  satellite: () => {
-    const layer = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 20, maxNativeZoom: 19,
-      attribution: 'Aerial photos: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS</a>',
-    });
-    // Where the sharpest photos run out, zoom in on the next level down instead of showing blanks.
-    layer.on('tileerror', (e) => {
-      const z = e.coords.z;
-      if (navigator.onLine !== false && z > 15 && z <= layer.options.maxNativeZoom) { layer.options.maxNativeZoom = z - 1; layer.redraw(); }
-    });
-    return layer;
-  },
+  satellite: () => L.layerGroup([
+    L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', { maxZoom: 15, attribution: SAT_CREDIT }),
+    // Past zoom 18 the photos have no more detail: enlarge zoom-18 tiles smoothly instead of blocky ones.
+    new NaipLayer('', { minZoom: 16, maxZoom: 20, maxNativeZoom: 18, attribution: SAT_CREDIT }),
+  ]),
 };
 
 function setBasemap(kind, save = true) {
   if (R.base) R.map.removeLayer(R.base);
   R.base = BASEMAPS[kind]().addTo(R.map);
-  R.base.bringToBack();
+  if (R.base.bringToBack) R.base.bringToBack(); else R.base.eachLayer((l) => l.bringToBack());
   const sat = kind === 'satellite';
   const btn = $('#basemap');
   if (save) { S.ui.basemap = kind; saveUi(); }
