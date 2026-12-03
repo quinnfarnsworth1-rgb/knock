@@ -1,7 +1,13 @@
 // Loads houses for a zone from OpenStreetMap (free, no key) via the Overpass API.
 import { areaM2, centroid, inRing, Grid, round6 } from './geo.js';
 
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// The main server first, then free mirrors in case it's busy or down.
+const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
 
 // Buildings people live in. "yes" is OSM's "a building of unknown type"; kept when house-sized.
 const HOME_TYPES = new Set(['house', 'residential', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'duplex', 'cabin', 'farm', 'manufactured', 'mobile_home', 'static_caravan', 'yes']);

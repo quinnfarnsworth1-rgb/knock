@@ -187,6 +187,10 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
   display: flex; align-items: center; width: 100%; border: 0; border-radius: 18px;
   min-height: 60px; font-size: 18px; font-weight: 700; touch-action: manipulation; padding: 8px 18px;
 }
+.closest { background: var(--surface-2); color: var(--text); border: 1.5px solid var(--line); margin-top: 8px; }
+.option .fits { flex: none; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.area-list { margin-top: 10px; }
+.time-chips button { font-size: 17px; padding: 11px 16px; }
 .next { background: var(--navy); color: var(--navy-text); justify-content: space-between; gap: 12px; }
 .next svg { width: 24px; height: 24px; flex: none; }
 .next-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }

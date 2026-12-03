@@ -6,8 +6,8 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 ```
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
-npm test           # 23 logic tests
-npm run e2e        # 148 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm test           # 24 logic tests
+npm run e2e        # 159 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -27,6 +27,7 @@ Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages le
 - **Map:** every house gets its own patch of land (Voronoi cell inside the zone). It's green until knocked and red once knocked (whatever the answer), so the red spreads as the rep works. The dot shows the outcome colour. Keep the dots tidy.
 - **Next** goes to the closest unknocked house and works street by street. When a zone is done it moves to the closest next zone. It must never jump to a random house. New owners (★) get only a 10 m bonus.
 - **City limits:** the owner may only knock inside one city (Nampa). The first step is "Pick your city"; outside the limits the map is shaded, houses don't load, Next never goes there, white to-knock dots aren't drawn, and a red "Outside <city> city limits" pill shows. County pockets (holes) count as outside. "Knock anywhere" turns it off (`settings.anyCity`).
+- **No drawing zones by default** (the owner said drawing takes too long). Two modes: **Pick a neighborhood** (pick a time, then tap one of the ready-made areas listed nearby with houses, time and distance; sort Closest / Most houses) and **Closest houses** (no zone; Next = closest unknocked house; more houses load ahead as the rep walks). Drawing a zone is still there as "Or draw your own zone". Areas come from `js/areas.js`: 250 m squares on a fixed grid (ids `area-<row>-<col>`, zones with `auto: true`), loaded 1.5 km at a time around the rep (`loadAround`), named after the main street, at least 6 houses. A picked area stays picked while walking (GPS only switches zones the rep drew). Auto-area outlines are drawn only for the current one.
 - **Runs** are timed (30 min to 3 h), not a door count. When time is up the rep chooses Keep going (+30 min) or Finish.
 - **Stats:** keep them simple and calm, with circle charts. The order is:
   1. a doughnut of doors (no answer / no / yes)
@@ -55,6 +56,7 @@ The real app has a practice mode: Settings → "Practise on a pretend neighbourh
 Practice and every demo build store their data in the `knock-practice` IndexedDB database and the `knock-practice-ui` localStorage key, never in `knock`, so pretend data can't mix with or wipe real data. The e2e suite checks real data is byte-for-byte unchanged after practice.
 
 ## Open items
+- **House data gaps:** OpenStreetMap has no buildings in some Nampa/Star subdivisions (checked 2026-12-03: SE Nampa around Sunflower Dr/Yucca Pl has none; downtown Star is fine). Look for an official address-point source (Canyon County / City of Nampa / Ada County) that the phone can query or that can be bundled. Overpass mirrors kumi.systems and private.coffee were down that day; overpass-api.de refuses this cloud container, so real loads can't be tested from here.
 - Voice hands-free hasn't been tried on a real iPhone yet.
 - The owner wants ideas from the LDS missionaries' "My Area Book" app. Ask what they liked about it.
 - Later, not now: multiple reps each with their own account, plus an admin who can see everyone's stats and open their accounts. That needs a backend. Today everything is single-user and on the device.
@@ -62,7 +64,8 @@ Practice and every demo build store their data in the `knock-practice` IndexedDB
 ## Where things are
 - `js/main.js`: all screens (map, house bar, leads, runs, stats, settings)
 - `js/model.js`: house record, outcomes, filters
-- `js/geo.js`: lots, distances
+- `js/geo.js`: lots, distances, city-limit test (`areaShape`)
+- `js/areas.js`: ready-made neighborhoods (grid squares, names, load boxes)
 - `js/stats.js`, `js/charts.js`: stats and charts
 - `js/analyze.js`, `js/voice.js`: hands-free voice
 - `scott.html`: Scott's Sold / Not sold page

@@ -9,9 +9,11 @@ import { analyzeTranscript, isCommand, learnPitch } from './analyze.js';
 import { VoiceEngine } from './voice.js';
 import { computeStats, RANGES, rangeStart } from './stats.js';
 import { barList, donut, ring, hourBars } from './charts.js';
+import { estimateMinPerDoor } from './routing.js';
+import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -201,7 +203,7 @@ function renderZones() {
         fillColor: worked ? OUTCOMES.no.color : OUTCOMES.yes.color, fillOpacity: worked ? 0.32 : 0.18,
       }).addTo(lay);
     }
-    L.polygon(z.ring, { renderer: R.lotRenderer, interactive: false, fill: false, color: '#14213d', weight: z.id === S.ui.zoneId ? 2 : 1.2, opacity: 0.5 }).addTo(lay);
+    if (!z.auto || z.id === S.ui.zoneId) L.polygon(z.ring, { renderer: R.lotRenderer, interactive: false, fill: false, color: '#14213d', weight: z.id === S.ui.zoneId ? 2 : 1.2, opacity: 0.5 }).addTo(lay);
   }
 }
 
@@ -411,8 +413,11 @@ function setPos(lat, lng, acc = 10) {
     if (!R.follow && Date.now() - R.followOffAt > 60000 && !(R.pinMarker && R.pinMarker._dragging)) { R.follow = true; renderLocate(); }
     if (R.follow) R.map.panTo([lat, lng], { animate: true });
   }
-  const z = zoneAt(lat, lng);
-  if (z && z.id !== S.ui.zoneId) { S.ui.zoneId = z.id; saveUi(); renderZones(); renderZoneChip(); }
+  // Walking into a zone you drew makes it the current one. A picked neighborhood stays picked,
+  // and Closest houses has no zone at all.
+  const z = S.ui.mode !== 'closest' && zoneAt(lat, lng);
+  if (z && !z.auto && z.id !== S.ui.zoneId) { S.ui.zoneId = z.id; saveUi(); renderZones(); renderZoneChip(); }
+  maybeLoadAround();
   renderMe();
   updateCurrent();
   maybeOpenSegment();
@@ -521,15 +526,18 @@ function renderBar() {
   renderCityWarn();
   if (!S.zones.size && !S.houses.size) {
     const pick = needCity();
-    addr.textContent = pick ? 'Start by picking your city' : 'Start by drawing a zone';
-    sub.textContent = pick ? 'You\'ll see its city limits, and only houses inside them load.' : `Outline the streets you will knock${S.city ? ' in ' + S.city.name : ''}. Houses load from the map.`;
-    start.querySelector('.next-label').textContent = pick ? 'Pick your city' : 'Draw a zone';
+    addr.textContent = pick ? 'Start by picking your city' : 'Where do you want to knock?';
+    sub.textContent = pick ? 'You\'ll see its city limits, and only houses inside them load.' : `Pick a neighborhood near you${S.city ? ' in ' + S.city.name : ''}, or just go door to door.`;
+    start.querySelector('.next-label').textContent = pick ? 'Pick your city' : 'Pick a neighborhood';
+    $('#start-closest').classList.toggle('hidden', pick);
+    $('#start-draw').classList.toggle('hidden', pick || !!window.__knockDemo);
     for (const x of [outcomes, drop, next, nos]) x.classList.add('hidden');
     start.classList.remove('hidden');
     $('#practice-start').classList.toggle('hidden', !!window.__knockDemo);
     return;
   }
   start.classList.add('hidden'); next.classList.remove('hidden');
+  $('#start-closest').classList.add('hidden'); $('#start-draw').classList.add('hidden');
   $('#practice-start').classList.add('hidden');
 
   if (h) {
@@ -680,7 +688,7 @@ function nextCandidate() {
 function renderNext() {
   const c = nextCandidate();
   const sub = $('#next-sub');
-  if (!c) { sub.textContent = S.houses.size ? 'Every house here is knocked' : 'Draw a zone to load houses'; return; }
+  if (!c) { sub.textContent = S.houses.size ? 'Every house here is knocked' : 'Pick a neighborhood to load houses'; return; }
   const parts = [];
   if (c.mode === 'revisit') parts.push('Another try');
   if (isNewOwner(c.h)) parts.push('★');
@@ -689,11 +697,16 @@ function renderNext() {
   sub.textContent = parts.join(' · ');
 }
 
-function goNext() {
+async function goNext() {
   if (R.seg) closeSegment('next');
-  const c = nextCandidate();
+  let c = nextCandidate();
+  if (!c && !window.__knockDemo) {
+    // Nothing left that's loaded: load the houses around here and try again.
+    const ref = R.pos || mapCenter();
+    if (!covered(S.ui.loaded, ref.lat, ref.lng, 250) && (await loadAround(ref))) c = nextCandidate();
+  }
   if (!c) {
-    toast(S.houses.size ? 'Every house is knocked. Draw a new zone, or use the filter button to revisit old no-answers.' : 'Draw a zone first.', { ms: 6000 });
+    toast(S.houses.size ? 'Every house loaded here is knocked. Tap the top-left button to pick another neighborhood, or use the filter button to revisit old no-answers.' : 'Tap Pick a neighborhood or Closest houses first.', { ms: 7000 });
     return;
   }
   lockTo(c.h.id);
@@ -917,7 +930,7 @@ function renderMic() {
 function renderZoneChip() {
   const chip = $('#zone-chip');
   const z = S.ui.zoneId && S.zones.get(S.ui.zoneId);
-  if (!z) { chip.replaceChildren(el('strong', { text: S.zones.size ? 'Zones' : needCity() ? 'Pick your city' : '+ Draw a zone' })); return; }
+  if (!z) { chip.replaceChildren(el('strong', { text: S.ui.mode === 'closest' && S.houses.size ? 'Closest houses' : S.zones.size || S.houses.size ? 'Where to knock' : needCity() ? 'Pick your city' : 'Start knocking' })); return; }
   const c = zoneCounts().get(z.id) || { total: 0, knocked: 0 };
   const pct = c.total ? Math.round((c.knocked / c.total) * 100) : 0;
   chip.replaceChildren(
@@ -962,10 +975,10 @@ function setFilter(id) {
 }
 
 function openZones() {
-  if (!S.zones.size) { if (needCity()) openCityPicker(); else startDraw(); return; }
+  if (!S.zones.size && !S.houses.size) { if (needCity()) openCityPicker(); else startNeighborhoods(); return; }
   const counts = zoneCounts();
   const run = activeRun();
-  const rows = [...S.zones.values()].sort((a, b) => a.created.localeCompare(b.created)).map((z) => {
+  const rows = [...S.zones.values()].filter((z) => !z.auto || z.id === S.ui.zoneId).sort((a, b) => a.created.localeCompare(b.created)).map((z) => {
     const c = counts.get(z.id) || { total: 0, knocked: 0 };
     return el('div', { class: 'zone-row' },
       el('button', { class: 'zname', type: 'button', onclick: () => goToZone(z) },
@@ -973,16 +986,20 @@ function openZones() {
         el('span', {}, `${c.knocked} of ${c.total} houses knocked`, z.id === S.ui.zoneId ? el('span', { class: 'zone-current', text: ' · current' }) : null)),
       el('button', { class: 'btn ghost small', type: 'button', text: '•••', 'aria-label': 'Zone options for ' + z.name, onclick: () => zoneActions(z) }));
   });
-  openSheet('Zones', run ? 'A run is going. Tap it to see how it\'s going or end it.' : 'Pick where to knock, or start a timed run.',
+  const closestOn = S.ui.mode === 'closest' && !S.ui.zoneId;
+  openSheet('Where to knock', run ? 'A run is going. Tap it to see how it\'s going or end it.' : 'Pick a neighborhood, go door to door, or start a timed run.',
     el('div', { class: 'actions' },
-      el('button', { class: 'btn primary', type: 'button', text: run ? 'See current run' : 'Start a run', onclick: () => (run ? openRunSheet(false) : openRunPicker()) })),
+      el('button', { class: 'btn primary', type: 'button', text: 'Pick a neighborhood', onclick: startNeighborhoods }),
+      el('button', { class: 'btn ghost', type: 'button', text: closestOn ? 'Closest houses (on now)' : 'Closest houses', onclick: startClosest }),
+      el('button', { class: 'btn ghost', type: 'button', text: run ? 'See current run' : 'Start a run', onclick: () => (run ? openRunSheet(false) : openRunPicker()) })),
     el('div', { class: 'section' }, el('h4', { text: 'City' }), cityRow()),
-    el('div', { class: 'section' }, el('h4', { text: 'Your zones' }), ...rows),
-    el('div', { class: 'actions' }, el('button', { class: 'btn ghost', type: 'button', text: '+ Draw a new zone', onclick: startDraw })));
+    rows.length ? el('div', { class: 'section' }, el('h4', { text: 'Your zones' }), ...rows) : null,
+    el('div', { class: 'actions' }, el('button', { class: 'btn ghost', type: 'button', text: '+ Draw your own zone', onclick: startDraw })));
 }
 
 function goToZone(z) {
   S.ui.zoneId = z.id;
+  S.ui.mode = 'areas';
   saveUi();
   closeSheet();
   stopFollow();
@@ -1076,21 +1093,7 @@ async function loadZoneHouses(z) {
     const fresh = all.filter((f) => inCity(f));
     const outside = all.length - fresh.length;
     if (!fresh.length && outside) { toast(`This zone is outside ${S.city.name} city limits, so no houses were loaded.`, { ms: 7000 }); return; }
-    const out = [];
-    let noAddr = 0;
-    for (const f of fresh) {
-      const existing = S.houses.get(f.id);
-      if (!existing) {
-        // Skip a map house that duplicates a county house or dropped pin already here.
-        const dup = grid.near(f, 30).find(([x, d]) => x.source !== 'osm' && (d < 8 || (f.outline && inRing(x.lat, x.lng, f.outline))));
-        if (dup) { if (f.outline && !dup[0].outline) { dup[0].outline = f.outline; out.push(dup[0]); } continue; }
-      }
-      const h = mergeFresh(existing, { ...f, knocks: [], outcome: null });
-      const zz = zoneAt(h.lat, h.lng); h.zoneId = zz ? zz.id : null;
-      if (!h.address) noAddr++;
-      out.push(h);
-    }
-    await putHouses(out);
+    const { out, noAddr } = await mergeLoaded(fresh);
     refreshHouseViews();
     const extra = noAddr ? ` ${plural(noAddr, 'has', 'have')} no house number on the map yet; you'll see a "near" address instead.` : '';
     const left = outside ? ` ${plural(outside, 'house', 'houses')} outside ${S.city.name} city limits ${outside === 1 ? 'was' : 'were'} left out.` : '';
@@ -1099,6 +1102,139 @@ async function loadZoneHouses(z) {
     console.error(e);
     toast('Couldn\'t reach the map service. Open the zone menu and tap Reload houses later.', { ms: 7000 });
   }
+}
+
+/** Store houses fresh from the map, keeping the rep's work on ones already here. */
+async function mergeLoaded(fresh) {
+  const out = [];
+  let noAddr = 0;
+  for (const f of fresh) {
+    const existing = S.houses.get(f.id);
+    if (!existing) {
+      // Skip a map house that duplicates a county house or dropped pin already here.
+      const dup = grid.near(f, 30).find(([x, d]) => x.source !== 'osm' && (d < 8 || (f.outline && inRing(x.lat, x.lng, f.outline))));
+      if (dup) { if (f.outline && !dup[0].outline) { dup[0].outline = f.outline; out.push(dup[0]); } continue; }
+    }
+    const h = mergeFresh(existing, { ...f, knocks: [], outcome: null });
+    const zz = zoneAt(h.lat, h.lng); h.zoneId = zz ? zz.id : null;
+    if (!h.address) noAddr++;
+    out.push(h);
+  }
+  await putHouses(out);
+  return { out, noAddr };
+}
+
+// ====================================================================
+// Ready-made neighborhoods and Closest houses: no zone to draw. Houses load around the rep
+// in squares of the map (js/areas.js); each square with enough houses is a neighborhood.
+// ====================================================================
+const mapCenter = () => { const c = R.map.getCenter(); return { lat: c.lat, lng: c.lng }; };
+let aroundBusy = null, aroundFailedAt = 0;
+
+async function loadAround(p, { quiet = false } = {}) {
+  if (aroundBusy) return aroundBusy;
+  if (!navigator.onLine) { if (!quiet) toast('No signal. Houses load when you have signal again.', { ms: 6000 }); return null; }
+  aroundBusy = (async () => {
+    const box = loadBox(p.lat, p.lng);
+    if (!quiet) toast('Finding houses around you…', { ms: 90000 });
+    try {
+      const json = await fetchOverpass(overpassQuery(box));
+      const all = housesFromOverpass(json, boxRing(box));
+      const fresh = all.filter((f) => inCity(f));
+      const { out } = await mergeLoaded(fresh);
+      const inBox = grid.inBox(box.s, box.w, box.n, box.e).filter((h) => inCity(h));
+      const taken = new Set([...S.zones.values()].map((z) => z.name));
+      let made = 0;
+      for (const a of buildAreas(inBox, taken)) {
+        if (S.zones.has(a.id)) continue;
+        await putZone({ id: a.id, name: a.name, ring: a.ring, bbox: a.bbox, created: new Date().toISOString(), auto: true });
+        made++;
+      }
+      const changed = assignZones(inBox);
+      if (changed.length) await putHouses(changed);
+      S.ui.loaded = [...(S.ui.loaded || []), box].slice(-40);
+      saveUi();
+      refreshHouseViews();
+      if (!quiet) hideToast();
+      return { houses: out.length, areas: made };
+    } catch (e) {
+      console.error(e);
+      aroundFailedAt = Date.now();
+      if (!quiet) toast('Couldn\'t reach the map service. Try again in a minute.', { ms: 7000 });
+      return null;
+    } finally {
+      aroundBusy = null;
+    }
+  })();
+  return aroundBusy;
+}
+
+/** In Closest houses, keep houses loaded ahead of the rep as they walk. */
+function maybeLoadAround() {
+  if (S.ui.mode !== 'closest' || !R.pos || aroundBusy || window.__knockDemo || !navigator.onLine) return;
+  if (Date.now() - aroundFailedAt < 60000 || !inCity(R.pos) || covered(S.ui.loaded, R.pos.lat, R.pos.lng, 250)) return;
+  loadAround(R.pos, { quiet: true });
+}
+
+const TIMES = [[30, '30 min'], [60, '1 h'], [90, '1½ h'], [120, '2 h'], [180, '3 h']];
+function askTime(title, then) {
+  openSheet(title, 'How long are you knocking? When time\'s up you choose to keep going or finish.',
+    el('div', { class: 'chips time-chips' }, [...TIMES.map(([m, label]) => el('button', { type: 'button', text: label, onclick: () => then(m) })),
+      el('button', { type: 'button', text: 'No timer', onclick: () => then(0) })]));
+}
+
+function startNeighborhoods() {
+  askTime('Pick a neighborhood', async (minutes) => {
+    closeSheet();
+    const ref = R.pos || mapCenter();
+    if (!covered(S.ui.loaded, ref.lat, ref.lng, 300) && !(await loadAround(ref))) return;
+    openAreas(minutes);
+  });
+}
+
+const fmtAbout = (m) => (m < 55 ? `${Math.max(5, Math.round(m / 5) * 5)} min` : fmtMinutes(Math.max(60, Math.round(m / 30) * 30)));
+
+function openAreas(minutes, sort = 'near') {
+  const ref = R.pos || mapCenter();
+  const minPer = estimateMinPerDoor([...S.houses.values()]);
+  const left = new Map();
+  for (const h of S.houses.values()) if (h.zoneId && !isKnocked(h) && inCity(h)) left.set(h.zoneId, (left.get(h.zoneId) || 0) + 1);
+  let list = [...S.zones.values()].map((z) => {
+    const n = left.get(z.id) || 0;
+    return { z, n, mins: n * minPer, d: dist(ref, { lat: (z.bbox.s + z.bbox.n) / 2, lng: (z.bbox.w + z.bbox.e) / 2 }) };
+  }).filter((a) => a.n > 0 && a.d < 5000);
+  if (!list.length) { toast('The map has no houses around here yet. Try Closest houses, or move the map and try again.', { ms: 7000 }); return; }
+  const fits = (a) => !minutes || a.mins >= minutes;
+  list.sort(sort === 'most' ? (a, b) => b.n - a.n : (a, b) => Number(fits(b)) - Number(fits(a)) || a.d - b.d);
+  const row = (a) => el('button', { class: 'option', type: 'button', onclick: () => chooseArea(a.z, minutes) },
+    el('span', { class: 'grow' }, a.z.name, el('small', { text: `${plural(a.n, 'house', 'houses')} · about ${fmtAbout(a.mins)} · ${fmtDist(a.d)} away` })),
+    minutes && fits(a) ? el('span', { class: 'fits', text: 'Fits' }) : null);
+  const tab = (id, label) => el('button', { type: 'button', text: label, 'aria-pressed': String(sort === id), onclick: () => openAreas(minutes, id) });
+  openSheet('Neighborhoods near you', minutes ? `"Fits" means enough doors for ${fmtMinutes(minutes)} at your pace.` : 'Tap one and Next takes you door to door inside it.',
+    el('div', { class: 'chips' }, tab('near', 'Closest'), tab('most', 'Most houses')),
+    el('div', { class: 'option-list area-list', role: 'menu' }, list.slice(0, 25).map(row)),
+    el('div', { class: 'actions' }, el('button', { class: 'btn ghost', type: 'button', text: 'Draw your own zone instead', onclick: startDraw })));
+}
+
+function chooseArea(z, minutes) {
+  goToZone(z);
+  if (minutes && !activeRun()) startRun(minutes);
+  else toast(`${z.name}. Tap Next for the closest house.`, { ms: 5000 });
+}
+
+function startClosest() {
+  askTime('Closest houses', async (minutes) => {
+    closeSheet();
+    S.ui.mode = 'closest';
+    S.ui.zoneId = null;
+    saveUi();
+    const ref = R.pos || mapCenter();
+    if (!covered(S.ui.loaded, ref.lat, ref.lng, 250)) await loadAround(ref);
+    renderAll();
+    if (!nextCandidate()) { toast('The map has no houses around here yet. Move the map and try again, or drop pins as you go.', { ms: 7000 }); return; }
+    if (minutes && !activeRun()) startRun(minutes);
+    else toast('Closest houses: tap Next and it takes you door to door from where you are.', { ms: 5000 });
+  });
 }
 
 // ====================================================================
@@ -1721,7 +1857,9 @@ function bindUI() {
   }
   $('#next').addEventListener('click', goNext);
   $('#drop-pin').addEventListener('click', dropPin);
-  $('#start-zone').addEventListener('click', () => (needCity() ? openCityPicker() : startDraw()));
+  $('#start-zone').addEventListener('click', () => (needCity() ? openCityPicker() : startNeighborhoods()));
+  $('#start-closest').addEventListener('click', startClosest);
+  $('#start-draw').addEventListener('click', startDraw);
   $('#practice-start').addEventListener('click', () => openPractice());
   $('#practice-leave').addEventListener('click', () => leavePractice());
   $('#house-address').addEventListener('click', () => { const h = currentHouse(); if (h) openHouse(h); });
@@ -1754,7 +1892,7 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, inCity, setCity, openCityPicker, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };

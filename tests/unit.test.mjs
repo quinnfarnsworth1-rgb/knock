@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dist, inRing, centroid, areaM2, bboxOf, Grid, sunsetAt, lotCells, areaShape } from '../js/geo.js';
 import fs from 'fs';
+import { CELL, cellId, cellRing, loadBox, covered, streetOf, buildAreas, MIN_AREA_HOUSES } from '../js/areas.js';
 import { analyzeTranscript, parseAppt, isCommand, learnPitch, detectReason } from '../js/analyze.js';
 import { orderStops, planRoute, estimateMinPerDoor, sessions, pathLength } from '../js/routing.js';
 import { computeStats, rangeStart, forecast } from '../js/stats.js';
@@ -61,6 +62,31 @@ test('the bundled city limits: Nampa and the rest of the valley', () => {
   const c = centroid(holes[0]);
   assert.ok(inRing(c[0], c[1], holes[0]));
   assert.ok(!shape.contains(c[0], c[1]), 'inside a county pocket');
+});
+
+test('ready-made neighborhoods: squares on a fixed grid, named after their streets', () => {
+  assert.equal(streetOf('123 N Palmer Ln'), 'N Palmer Ln');
+  assert.equal(streetOf('12B W Elm St'), 'W Elm St');
+  assert.equal(streetOf(null), null);
+  const p = at(10, 10);
+  assert.equal(cellId(p.lat, p.lng), cellId(p.lat + 1e-6, p.lng + 1e-6), 'nearby points share a square');
+  const ring = cellRing(cellId(p.lat, p.lng));
+  assert.ok(inRing(p.lat, p.lng, ring), 'the square holds its point');
+  assert.ok(Math.abs(areaM2(ring) - 250 * 250) < 6000, areaM2(ring));
+  const b = loadBox(p.lat, p.lng, 750);
+  assert.ok(covered([b], p.lat, p.lng, 600) && !covered([b], p.lat, p.lng, 900), 'about 750 m each way');
+  assert.ok(Math.abs(b.s / CELL.lat - Math.round(b.s / CELL.lat)) < 1e-6, 'the box is whole squares');
+  // 8 houses on Elm and 3 on Oak in one square; 3 houses in the next square (too few for an area).
+  const houses = [];
+  for (let i = 0; i < 8; i++) houses.push({ id: 'e' + i, ...at(i * 10, 5), address: `${100 + i * 2} W Elm St` });
+  for (let i = 0; i < 3; i++) houses.push({ id: 'o' + i, ...at(i * 10, 30), address: `${200 + i * 2} W Oak St` });
+  for (let i = 0; i < 3; i++) houses.push({ id: 'f' + i, ...at(i * 10, 600), address: `${300 + i} W Far St` });
+  const areas = buildAreas(houses);
+  assert.equal(areas.length, 1);
+  assert.equal(areas[0].houses.length, 11);
+  assert.equal(areas[0].name, 'W Elm St');
+  assert.equal(buildAreas(houses, new Set(['W Elm St']))[0].name, 'W Elm St & W Oak St', 'a taken name gets the next street');
+  assert.ok(MIN_AREA_HOUSES > 3);
 });
 
 test('grid finds nearest houses in order', () => {
