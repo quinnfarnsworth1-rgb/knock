@@ -47,6 +47,7 @@ async function init() {
     console.error(e);
     if (!window.__knockDemo) toast('Knock can\'t save on this browser, so knocks are lost when you close it. On iPhone, open it in Safari, not a private tab.', { ms: 10000 });
   }
+  if (!window.__knockNoTiles && S.ui.basemap === 'satellite') setBasemap('satellite', false);
   checkRun();
   setInterval(checkRun, 10000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRun(); });
@@ -83,13 +84,46 @@ function fitInitial() {
 // ====================================================================
 const PIN_ICON = L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [34, 46], iconAnchor: [17, 44] });
 
+// Map background: the OpenStreetMap street map, or free US government aerial photos
+// (USGS National Map imagery, public domain: no key, no account, fine for business use).
+const BASEMAPS = {
+  street: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }),
+  satellite: () => {
+    const layer = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, maxNativeZoom: 19,
+      attribution: 'Aerial photos: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS</a>',
+    });
+    // Where the sharpest photos run out, zoom in on the next level down instead of showing blanks.
+    layer.on('tileerror', (e) => {
+      const z = e.coords.z;
+      if (navigator.onLine !== false && z > 15 && z <= layer.options.maxNativeZoom) { layer.options.maxNativeZoom = z - 1; layer.redraw(); }
+    });
+    return layer;
+  },
+};
+
+function setBasemap(kind, save = true) {
+  if (R.base) R.map.removeLayer(R.base);
+  R.base = BASEMAPS[kind]().addTo(R.map);
+  R.base.bringToBack();
+  const sat = kind === 'satellite';
+  const btn = $('#basemap');
+  if (save) { S.ui.basemap = kind; saveUi(); }
+  if (!btn) return;
+  btn.classList.toggle('active', sat);
+  btn.setAttribute('aria-pressed', String(sat));
+  btn.setAttribute('aria-label', sat ? 'Show the street map' : 'Show satellite photos');
+}
+
 function initMap() {
   const map = L.map('map', { zoomControl: false, center: [NAMPA.lat, NAMPA.lng], zoom: 13, maxZoom: 20 });
   map.attributionControl.setPrefix(false);
-  if (!window.__knockNoTiles) L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous',
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  }).addTo(map);
+  R.map = map;
+  if (!window.__knockNoTiles) setBasemap('street', false); // the saved choice is applied once data has loaded
+  else if ($('#basemap')) $('#basemap').classList.add('hidden'); // the demo and practice draw their own streets
   for (const [name, z] of [['zones', 390], ['route', 405], ['houses', 410], ['badges', 615], ['me', 620]]) map.createPane(name).style.zIndex = z;
   for (const p of ['zones', 'route', 'badges', 'me']) map.getPane(p).style.pointerEvents = 'none';
   R.renderer = L.canvas({ pane: 'houses', tolerance: 12, padding: 0.4 });
@@ -99,7 +133,6 @@ function initMap() {
   map.on('dragstart', stopFollow);
   map.on('click', onMapClick);
   new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
-  R.map = map;
 }
 
 let housesQueued = false;
@@ -1573,6 +1606,11 @@ function bindUI() {
   $('#run-pill').addEventListener('click', () => openRunSheet(false));
   $('#nosolicit').addEventListener('click', () => { const now = Date.now(); if (now - R.lastTap < 350) return; R.lastTap = now; logOutcome('nosolicit'); });
   $('#mic').addEventListener('click', toggleVoice);
+  if ($('#basemap')) $('#basemap').addEventListener('click', () => {
+    const sat = S.ui.basemap !== 'satellite';
+    setBasemap(sat ? 'satellite' : 'street');
+    toast(sat ? 'Satellite photos (free, from the USGS). They need signal.' : 'Street map', { ms: 2500 });
+  });
   $('#locate').addEventListener('click', () => {
     R.follow = true; renderLocate();
     if (R.pos) R.map.setView([R.pos.lat, R.pos.lng], Math.max(R.map.getZoom(), 17));

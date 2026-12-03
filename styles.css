@@ -101,6 +101,7 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
 .round svg { width: 22px; height: 22px; fill: none; }
 .round.active { background: var(--navy); color: var(--navy-text); }
 .locate { position: absolute; z-index: 800; right: 12px; bottom: 14px; }
+.basemap { position: absolute; z-index: 800; right: 12px; bottom: 66px; }
 .locate.on { color: #1971c2; }
 .filter-chip {
   position: absolute; z-index: 800; left: 10px; top: calc(env(safe-area-inset-top) + 62px);

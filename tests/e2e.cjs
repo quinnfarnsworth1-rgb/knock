@@ -96,6 +96,11 @@ async function fillLabeled(label, value) {
 async function mocks(context, tilePng) {
   const cors = { 'Access-Control-Allow-Origin': '*' };
   await context.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: cors, body: tilePng }));
+  // Free USGS aerial photos: pretend the sharpest level here is 18, so 19+ is "not found".
+  await context.route('https://basemap.nationalmap.gov/**', (r) => {
+    const z = +((r.request().url().match(/\/tile\/(\d+)\//) || [])[1] || 0);
+    return z >= 19 ? r.fulfill({ status: 404, body: 'Tile not found' }) : r.fulfill({ status: 200, contentType: 'image/png', body: tilePng });
+  });
   for (const host of ['https://overpass-api.de/**', 'https://overpass.kumi.systems/**']) {
     await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(OVERPASS) }));
   }
@@ -521,6 +526,25 @@ function watchErrors(p) {
     check('Scott page explains a broken link', await bad.locator('#error').isVisible());
     await bad.close();
 
+    // --- Satellite photos (free USGS imagery)
+    await page.click('.tab[data-tab="knock"]');
+    const satImgs = () => K(() => [...document.querySelectorAll('#map img.leaflet-tile')].filter((i) => i.src.includes('nationalmap.gov')).length);
+    check('The street map is the default', (await satImgs()) === 0 && (await page.getAttribute('#basemap', 'aria-pressed')) === 'false');
+    await page.click('#basemap');
+    await sleep(600);
+    check('One tap switches to satellite photos', (await satImgs()) > 0 && (await K(() => window.__knock.S.ui.basemap)) === 'satellite' && (await page.getAttribute('#basemap', 'aria-pressed')) === 'true');
+    await K(() => window.__knock.R.map.setZoom(19, { animate: false }));
+    await sleep(900);
+    check('Where the sharpest photos run out, it zooms the next level instead of showing blanks', (await K(() => window.__knock.R.base.options.maxNativeZoom)) === 18 && (await K(() => [...document.querySelectorAll('#map img.leaflet-tile-loaded')].some((i) => /\/tile\/18\//.test(i.src)))));
+    await page.reload();
+    await waitFor(() => window.__knock && window.__knock.R.map && window.__knock.R.base);
+    await sleep(600);
+    check('Satellite stays on after closing and reopening', (await satImgs()) > 0 && (await page.getAttribute('#basemap', 'aria-pressed')) === 'true');
+    await page.click('#basemap');
+    await sleep(400);
+    check('Another tap goes back to the street map', (await satImgs()) === 0 && (await K(() => window.__knock.S.ui.basemap)) === 'street');
+    await shot('12-satellite-off');
+
     // --- Practice mode: the real app on a pretend neighbourhood, kept apart from the real doors
     await page.click('.tab[data-tab="knock"]');
     const realNow = () => K(() => ({
@@ -536,6 +560,7 @@ function watchErrors(p) {
     await Promise.all([page.waitForEvent('load'), page.locator('#sheet button', { hasText: 'Start practice' }).click()]);
     await page.waitForFunction(() => window.__knock && window.__knockPractice && window.__knock.S.houses.size > 50 && window.__knock.R.current, null, { timeout: 15000 });
     const practiceZones = await K(() => [...window.__knock.S.zones.values()].map((z) => z.name).join(', '));
+    check('Practice hides the satellite button (its streets are pretend)', !(await page.locator('#basemap').isVisible()));
     check('Practice mode opens on the pretend neighbourhood, with a bar saying so', await page.locator('#practice-bar').isVisible() && /Practice mode/.test(await text('#practice-bar')) && /Sandstone Ridge/.test(practiceZones) && !practiceZones.includes('Sunset Ridge'), practiceZones);
     const pFirst = await text('#house-address');
     await tapOutcome('no');

@@ -50,6 +50,8 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
 
 Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
 
+**Satellite:** tap the stacked-squares button above the arrow (bottom right) to switch to aerial photos, and tap it again for the street map. The photos are free US government imagery (USGS): no account and no cost. They need signal, and the app remembers your choice.
+
 ## Hands-free (Phase 2)
 
 Tap the **mic** button once per session. After that:
@@ -122,7 +124,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 Tests:
 ```
 npm test            # 21 logic tests (Node 18+)
-npm run e2e         # 122 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run e2e         # 128 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

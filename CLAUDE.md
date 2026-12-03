@@ -7,7 +7,7 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
 npm test           # 21 logic tests
-npm run e2e        # 122 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run e2e        # 128 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -35,6 +35,9 @@ Run both test suites after every change. Add an e2e check for every new behaviou
   The owner does not want an answer rate.
 - Design: clean, modern, easy to use one-handed. The owner disliked "blocky, 2005" looks and busy screens. Colours are tokens in `styles.css`, with a dark mode.
 - The owner uses an **iPhone**. Test layouts at phone width.
+
+## Map background
+The street map is OpenStreetMap. Satellite (the `#basemap` button) is USGS National Map imagery: public domain, no key, fine for business use. If tiles at the top zoom levels are missing (404), the layer lowers `maxNativeZoom` and scales up the sharpest level that exists. Google satellite needs a billing account, and Esri imagery needs an account for business use, so neither is used.
 
 ## Practice mode
 The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.

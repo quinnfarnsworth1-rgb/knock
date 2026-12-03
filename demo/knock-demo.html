@@ -19,16 +19,16 @@
     var b = document.createElement('b'); b.textContent = 'The demo didn\'t start';
     var p = document.createElement('div'); p.textContent = 'Please screenshot this and send it to Claude.';
     var pre = document.createElement('pre');
-    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b94adc9f066';
+    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild ba837fb3e9d';
     var again = document.createElement('button'); again.textContent = 'Try again'; again.onclick = function () { location.reload(); };
     box.append(b, p, pre, again);
     document.body.append(box);
   }, 12000);
 })();
 </script>
-<link rel="stylesheet" href="b94adc9f066/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="b94adc9f066/styles.css">
-<link rel="stylesheet" href="b94adc9f066/demo/demo.css">
+<link rel="stylesheet" href="ba837fb3e9d/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="ba837fb3e9d/styles.css">
+<link rel="stylesheet" href="ba837fb3e9d/demo/demo.css">
 <div id="app">
   <main class="views">
     <!-- 1. Knock: the only screen used at the door -->
@@ -53,6 +53,9 @@
         <button id="run-pill" class="run-pill hidden" type="button" aria-label="Current run"></button>
         <button id="filter-chip" class="filter-chip hidden" type="button"></button>
         <p id="zoom-hint" class="zoom-hint hidden">Zoom in to see houses</p>
+        <button id="basemap" class="round basemap" type="button" aria-label="Show satellite photos" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3 8.2l9 4.7 9-4.7-9-4.7z" stroke-width="2" stroke-linejoin="round" fill="none"/><path d="m3 12.2 9 4.7 9-4.7M3 16.1l9 4.7 9-4.7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        </button>
         <button id="locate" class="round locate" type="button" aria-label="Follow my location">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M20.9 3.1 3.6 10.4c-.8.3-.7 1.5.1 1.7l6.8 1.4 1.4 6.8c.2.8 1.4.9 1.7.1L20.9 3.1z"/></svg>
         </button>
@@ -146,7 +149,7 @@
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <input id="file-input" type="file" class="hidden">
 
-<script src="b94adc9f066/demo/setup.js"></script>
-<script src="b94adc9f066/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="b94adc9f066/js/main.js"></script>
-<script type="module" src="b94adc9f066/demo/demo.js"></script>
+<script src="ba837fb3e9d/demo/setup.js"></script>
+<script src="ba837fb3e9d/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="ba837fb3e9d/js/main.js"></script>
+<script type="module" src="ba837fb3e9d/demo/demo.js"></script>

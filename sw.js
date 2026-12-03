@@ -1,6 +1,6 @@
 // Offline support: the app itself is cached on first load, and map tiles you
 // have looked at are kept so the map still draws with no signal.
-const VERSION = 'knock-v4';
+const VERSION = 'knock-v5';
 const APP = [
   './', 'index.html', 'scott.html', 'styles.css', 'manifest.webmanifest',
   'js/main.js', 'js/util.js', 'js/geo.js', 'js/model.js', 'js/store.js', 'js/osm.js', 'js/importer.js',
