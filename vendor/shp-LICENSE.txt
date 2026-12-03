@@ -1,0 +1,2 @@
+shpjs 4.0.4 (vendor/shp.min.js) by Calvin Metcalf, MIT License.
+https://github.com/calvinmetcalf/shapefile-js

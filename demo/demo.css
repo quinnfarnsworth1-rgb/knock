@@ -1,0 +1,39 @@
+/* Demo-only pieces: the Demo button, sample phrases, drawn streets, Scott's view. */
+.demo-fab {
+  position: absolute; z-index: 800; left: 12px; bottom: 14px; border: 0; border-radius: 999px;
+  padding: 11px 16px; font-size: 14px; font-weight: 700; background: var(--navy); color: var(--navy-text); box-shadow: var(--shadow-sm);
+}
+body.demo-voice-on .demo-fab { display: none; }
+.demo-voice {
+  position: absolute; z-index: 860; left: 10px; right: 64px; bottom: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+}
+.demo-voice p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.demo-phrases { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.demo-phrases + .demo-phrases { margin-top: 6px; }
+.demo-phrases::-webkit-scrollbar { display: none; }
+.demo-phrases button { flex: none; white-space: nowrap; border: 1.5px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 7px 10px; font-size: 14px; font-weight: 600; }
+.demo-phrases button.cmd { background: var(--navy); color: var(--navy-text); border-color: var(--navy); }
+.demo-phrases button:active { transform: translateY(1px); }
+.street-label {
+  display: inline-block; transform: translate(-50%, -50%); white-space: nowrap;
+  font-size: 11px; font-weight: 700; color: #6b6558; letter-spacing: .02em;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+}
+.street-label.vertical { transform: translate(-50%, -50%) rotate(-90deg); }
+.demo-msg {
+  white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 0; max-height: 40vh; overflow: auto;
+}
+.demo-note { margin: 4px 0 10px; font-weight: 600; }
+.sheet .row2 .btn[aria-pressed="true"] { outline: 3px solid var(--text); outline-offset: 2px; }
+
+/* On a wide screen, show the app at phone width so it looks the way it will on a phone. */
+/* (Only while the demo or practice mode is on: the real app is untouched.) */
+@media (min-width: 720px) {
+  .knock-demo body { background: var(--line); }
+  .knock-demo #app { max-width: 440px; margin-inline: auto; box-shadow: 0 0 0 1px var(--line), 0 10px 40px rgba(0, 0, 0, .15); }
+  .knock-demo .sheet { max-width: 440px; margin-inline: auto; }
+  .knock-demo .toast { max-width: 416px; margin-inline: auto; }
+}

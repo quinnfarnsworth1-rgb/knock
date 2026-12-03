@@ -1,0 +1,315 @@
+// Unit tests for the logic that does not need a browser.  Run: node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dist, inRing, centroid, areaM2, bboxOf, Grid, sunsetAt, lotCells } from '../js/geo.js';
+import { analyzeTranscript, parseAppt, isCommand, learnPitch, detectReason } from '../js/analyze.js';
+import { orderStops, planRoute, estimateMinPerDoor, sessions, pathLength } from '../js/routing.js';
+import { computeStats, rangeStart, forecast } from '../js/stats.js';
+import { housesFromOverpass, mergeFresh } from '../js/osm.js';
+import { guessMapping, featuresToHouses, mergeImported, titleCase, toFeatures } from '../js/importer.js';
+import { applyKnock, restore, passesFilter, isNewOwner, houseLabel, parseDate, normalizeHouse, leadStage, NO_SOLICITING } from '../js/model.js';
+import { b64urlEncode, b64urlDecode, calendarLink, smsLink, fmtWhen } from '../js/util.js';
+
+const M_LAT = 1 / 111320, M_LNG = 1 / (111320 * Math.cos(43.56 * Math.PI / 180));
+const at = (dx, dy, base = { lat: 43.56, lng: -116.59 }) => ({ lat: base.lat + dy * M_LAT, lng: base.lng + dx * M_LNG });
+const square = (cx, cy, half) => [[cy - half, cx - half], [cy - half, cx + half], [cy + half, cx + half], [cy + half, cx - half]];
+
+// ---------- geo ----------
+test('dist is accurate at street scale', () => {
+  const a = at(0, 0), b = at(300, 400);
+  assert.ok(Math.abs(dist(a, b) - 500) < 2, dist(a, b));
+});
+
+test('polygon helpers', () => {
+  const r = [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]].map(([la, ln]) => [43.56 + la, -116.59 + ln]);
+  assert.ok(inRing(43.5605, -116.5895, r));
+  assert.ok(!inRing(43.562, -116.5895, r));
+  const c = centroid(r);
+  assert.ok(Math.abs(c[0] - 43.5605) < 1e-9 && Math.abs(c[1] + 116.5895) < 1e-9);
+  const area = areaM2(r);
+  assert.ok(Math.abs(area - 111.32 * 80.6 * 1) < 200, area); // ~111 m x ~80.6 m
+  assert.deepEqual(bboxOf(r), { s: 43.56, w: -116.59, n: 43.561, e: -116.589 });
+});
+
+test('grid finds nearest houses in order', () => {
+  const g = new Grid();
+  const pts = [0, 10, 25, 60].map((d, i) => ({ id: 'h' + i, ...at(d, 0) }));
+  pts.forEach((p) => g.add(p));
+  const near = g.near(at(0, 0), 30).map(([h]) => h.id);
+  assert.deepEqual(near, ['h0', 'h1', 'h2']);
+  g.remove('h0');
+  assert.equal(g.near(at(0, 0), 5).length, 0);
+  // moving an item re-files it
+  const h = pts[3]; Object.assign(h, at(1, 0)); g.add(h);
+  assert.equal(g.near(at(0, 0), 5)[0][0].id, 'h3');
+});
+
+test('end of twilight in Nampa on 1 Dec is about 5:40 pm MST', () => {
+  const dusk = sunsetAt(new Date(Date.UTC(2026, 11, 1, 19)), 43.5407, -116.5635, -6);
+  const sunset = sunsetAt(new Date(Date.UTC(2026, 11, 1, 19)), 43.5407, -116.5635, -0.833);
+  // MST = UTC-7. Published Boise values: sunset ~5:10 pm, civil dusk ~5:41 pm (Nampa ~1 min later).
+  const mst = (d) => (d.getUTCHours() - 7 + 24) % 24 + d.getUTCMinutes() / 60;
+  assert.ok(Math.abs(mst(sunset) - (17 + 11 / 60)) < 0.2, 'sunset ' + sunset.toISOString());
+  assert.ok(Math.abs(mst(dusk) - (17 + 42 / 60)) < 0.2, 'dusk ' + dusk.toISOString());
+});
+
+// ---------- voice analysis ----------
+test('voice analysis: outcomes, reasons, appointments', () => {
+  const now = new Date(2026, 11, 1, 15, 0);
+  const cases = [
+    [["Hi, we're doing free epoxy quotes this week", "We're not interested, thanks"], 'no', 'Not interested'],
+    [['How much would it cost for a two car garage', 'Sounds good, send me a quote'], 'yes', null],
+    [['I need to talk to my wife', 'come back tomorrow at 5'], 'no_answer', null],
+    [['We rent the house'], 'no', 'Renting'],
+    [['the price is too high for us'], 'no', 'Too expensive'],
+    [['we already did ours last year'], 'no', 'Already done'],
+    [['maybe in the spring, leave a card'], 'no_answer', null],
+    [['okay thanks bye'], null, null],
+  ];
+  for (const [said, outcome, reason] of cases) {
+    const a = analyzeTranscript(said, now);
+    assert.equal(a.outcome, outcome, JSON.stringify(said));
+    assert.equal(a.reason, reason, JSON.stringify(said));
+  }
+  const a = analyzeTranscript(['I need to talk to my wife', 'come back tomorrow at 5'], now);
+  assert.equal(a.appt.at.getTime(), new Date(2026, 11, 2, 17, 0).getTime());
+  assert.match(a.summary, /^Come back later — tomorrow at 5\. Mentioned spouse/);
+  const y = analyzeTranscript(['How much would it cost for a two car garage'], now);
+  assert.match(y.summary, /2-car garage/);
+});
+
+test('appointment times', () => {
+  const now = new Date(2026, 11, 1, 15, 0); // Tuesday 3 pm
+  const t = (s) => { const a = parseAppt(s, now); return a && [a.at.getDate(), a.at.getHours(), a.at.getMinutes()]; };
+  assert.deepEqual(t('come back at 6:30'), [1, 18, 30]);
+  assert.deepEqual(t('stop by tomorrow'), [2, 17, 0]);
+  assert.deepEqual(t('come back friday at 10 am'), [4, 10, 0]);
+  assert.deepEqual(t('come back this weekend'), [5, 10, 0]);
+  assert.deepEqual(t('come back tonight at 8'), [1, 20, 0]);
+  assert.deepEqual(t('swing by in an hour'), [1, 16, 0]);
+  assert.equal(t('we did it about 2 years ago'), null);
+  assert.equal(t('hello there'), null);
+});
+
+test('commands only match short stand-alone phrases', () => {
+  assert.ok(isCommand('Next door', 'next door'));
+  assert.ok(isCommand('okay next door', 'next door'));
+  assert.ok(!isCommand('my neighbor next door got one done last year', 'next door'));
+  assert.ok(isCommand('No answer.', 'no answer'));
+  assert.ok(isCommand('mark yes', 'mark yes'));
+});
+
+test('the rep\'s own pitch is learned and ignored', () => {
+  const pitchLine = 'hi there we are doing free epoxy quotes this week in the neighborhood would you be interested';
+  const docs = ['not interested', 'sure', 'maybe later', 'no thanks', 'we rent', 'how much'].map((x) => pitchLine + ' ' + x);
+  const pitch = learnPitch(docs);
+  assert.ok(pitch.size > 5);
+  assert.equal(analyzeTranscript([pitchLine, 'no thanks'], new Date(), { pitch }).outcome, 'no');
+  assert.equal(analyzeTranscript([pitchLine, 'oh how much is it for a three car'], new Date(), { pitch }).outcome, 'yes');
+  assert.equal(learnPitch(docs.slice(0, 2)).size, 0, 'needs a few doors before learning');
+});
+
+test('reason detection', () => {
+  assert.equal(detectReason('we are selling the house'), 'Moving soon');
+  assert.equal(detectReason("I'll do it myself"), 'Do it myself');
+  assert.equal(detectReason('nice weather'), null);
+});
+
+// ---------- model ----------
+test('knock, undo, filters, new owner', () => {
+  const h = { id: 'h', knocks: [], outcome: null };
+  const { before } = applyKnock(h, 'no_answer', {}, new Date(Date.now() - 20 * 864e5));
+  assert.equal(h.outcome, 'no_answer');
+  assert.ok(passesFilter(h, 'old_yellow', { yellowDays: 14 }));
+  assert.ok(!passesFilter(h, 'old_yellow', { yellowDays: 30 }));
+  assert.ok(passesFilter(h, 'no_answer') && !passesFilter(h, 'unknocked'));
+  applyKnock(h, 'no', { reason: NO_SOLICITING });
+  assert.equal(h.reason, NO_SOLICITING);
+  assert.ok(!passesFilter({ ...h, knocks: [{ t: '2020-01-01T00:00:00Z', o: 'no' }] }, 'old_red', { redDays: 180 }), 'no-soliciting houses are never suggested again');
+  restore(h, before);
+  assert.equal(h.outcome, null);
+  assert.equal(h.knocks.length, 0);
+  assert.ok(isNewOwner({ saleDate: new Date(Date.now() - 100 * 864e5).toISOString() }));
+  assert.ok(!isNewOwner({ saleDate: '2019-05-01' }));
+  assert.equal(parseDate(20250315).getMonth(), 2);
+  assert.equal(houseLabel({ approx: '123 Main St' }), 'Near 123 Main St');
+});
+
+// ---------- routing ----------
+test('orderStops walks a street in order', () => {
+  const stops = [5, 1, 9, 3, 7, 2, 8, 4, 6].map((i) => ({ id: 's' + i, ...at(i * 20, 0) }));
+  const ordered = orderStops(at(0, 0), stops).map((s) => s.id);
+  assert.deepEqual(ordered, ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9']);
+  assert.ok(Math.abs(pathLength(at(0, 0), orderStops(at(0, 0), stops)) - 180) < 2);
+});
+
+test('2-opt removes a crossing', () => {
+  // Two rows of houses; a pure nearest-neighbour walk zigzags, 2-opt should not be worse.
+  const stops = [];
+  for (let i = 0; i < 10; i++) { stops.push({ id: 'a' + i, ...at(i * 25, 0) }); stops.push({ id: 'b' + i, ...at(i * 25, 40) }); }
+  const p = orderStops(at(-10, 20), stops);
+  assert.equal(p.length, 20);
+  assert.ok(pathLength(at(-10, 20), p) < 25 * 9 * 2 + 40 * 3 + 60, pathLength(at(-10, 20), p));
+});
+
+test('planRoute picks the nearest unworked zone and sizes it to the hours', () => {
+  const zoneA = { id: 'A', name: 'A', ring: square(at(0, 0).lng, at(0, 0).lat, 0.001) };
+  const zoneB = { id: 'B', name: 'B', ring: square(at(3000, 0).lng, at(3000, 0).lat, 0.001) };
+  const houses = [];
+  for (let i = 0; i < 40; i++) houses.push({ id: 'a' + i, zoneId: 'A', knocks: i < 30 ? [{ t: '2026-11-01T18:00:00Z', o: 'no' }] : [], ...at((i % 8) * 15 - 50, Math.floor(i / 8) * 20 - 40) });
+  for (let i = 0; i < 40; i++) houses.push({ id: 'b' + i, zoneId: 'B', knocks: [], ...at(3000 + (i % 8) * 15 - 50, Math.floor(i / 8) * 20 - 40) });
+  const plan = planRoute({ houses, zones: [zoneA, zoneB], from: at(0, 0), minutes: 60, minPerDoor: 2 });
+  assert.equal(plan.target, 30);
+  assert.equal(plan.ids.length, 30);
+  assert.deepEqual(plan.zoneIds, ['B'], 'zone A is mostly worked, so B is chosen even though it is farther');
+  // With only 10 minutes, still fine
+  assert.equal(planRoute({ houses, zones: [zoneA, zoneB], from: at(0, 0), minutes: 10, minPerDoor: 2 }).ids.length, 5);
+});
+
+test('pace estimate and sessions', () => {
+  const start = Date.UTC(2026, 10, 2, 23);
+  const houses = Array.from({ length: 30 }, (_, i) => ({ knocks: [{ t: new Date(start + i * 3 * 60000).toISOString(), o: 'no' }] }));
+  assert.equal(estimateMinPerDoor(houses), 3);
+  assert.equal(sessions([0, 60000, 2 * 3600e3]).length, 2);
+});
+
+// ---------- stats ----------
+test('stats: funnel, rates, hours, reasons, turnarounds, after dark', () => {
+  const day = (h, m = 0) => new Date(2026, 10, 2, h, m).toISOString(); // Mon 2 Nov 2026, local time
+  const houses = [
+    { id: '1', zoneId: 'Z', knocks: [{ t: day(16), o: 'no_answer' }] },
+    { id: '2', zoneId: 'Z', knocks: [{ t: day(16, 5), o: 'no', reason: 'Renting' }] },
+    { id: '3', zoneId: 'Z', knocks: [{ t: day(16, 10), o: 'yes' }], result: { status: 'sold', amount: 2400, at: day(20) } },
+    { id: '4', zoneId: 'Z', knocks: [{ t: day(10), o: 'no', reason: 'Bad time' }, { t: day(19), o: 'yes', transcript: 'ok how much is it' }] },
+    { id: '5', zoneId: null, knocks: [{ t: day(19, 30), o: 'no' }] },
+  ];
+  const st = computeStats(houses, [{ id: 'Z', name: 'Zed', ring: [] }], { from: 0, now: new Date(2026, 10, 3) });
+  assert.equal(st.knocks, 6);
+  assert.equal(st.opens, 5);
+  assert.equal(st.yeses, 2);
+  assert.equal(st.closes, 1);
+  assert.equal(st.revenue, 2400);
+  assert.equal(Math.round(st.openRate * 100), 83);
+  assert.deepEqual(st.reasons.map((r) => r.label).sort(), ['Bad time', 'Not tagged', 'Renting']);
+  assert.equal(st.noAnswers, 1);
+  assert.equal(st.nos, 3);
+  assert.equal(st.doorsPerYes, 3);
+  assert.equal(st.revenuePerDoor, 400);
+  assert.equal(st.dark.knocks + st.day.knocks, 6);
+  assert.equal(st.turnarounds.length, 1);
+  assert.equal(st.turnarounds[0].said, 'ok how much is it');
+  const z = st.zones[0];
+  assert.equal(z.knocks, 5);
+  assert.equal(z.darkKnocks, 1, 'the 7 pm knock in November is after dark');
+  assert.equal(st.hours[0].label, '10a');
+  assert.equal(st.days.find((d) => d.label === 'Mon').knocks, 6);
+  const fc = forecast(st, 60);
+  assert.equal(fc.opens, 50);
+  assert.equal(rangeStart('all'), 0);
+  assert.equal(new Date(rangeStart('7', new Date(2026, 10, 10, 12))).getDate(), 4);
+});
+
+// ---------- OpenStreetMap houses ----------
+test('housesFromOverpass keeps homes, joins addresses, drops sheds and shops', () => {
+  const b = (id, dx, dy, tags, half = 7) => ({ type: 'way', id, tags: { building: 'house', ...tags }, geometry: square(at(dx, dy).lng, at(dx, dy).lat, half * M_LAT).map(([la, ln]) => ({ lat: la, lon: ln })) });
+  const json = {
+    elements: [
+      b(1, 0, 0, { 'addr:housenumber': '101', 'addr:street': 'Elm St' }),
+      b(2, 30, 0, {}),
+      { type: 'node', id: 10, lat: at(30, 0).lat, lon: at(30, 0).lng, tags: { 'addr:housenumber': '103', 'addr:street': 'Elm St' } },
+      b(3, 60, 0, { building: 'garage' }),
+      b(4, 90, 0, { shop: 'convenience' }),
+      b(5, 120, 0, { building: 'yes' }, 2), // a shed, too small
+      { type: 'node', id: 11, lat: at(150, 0).lat, lon: at(150, 0).lng, tags: { 'addr:housenumber': '109', 'addr:street': 'Elm St' } },
+      { type: 'node', id: 12, lat: at(180, 0).lat, lon: at(180, 0).lng, tags: { 'addr:housenumber': '111', name: 'Corner Store', shop: 'yes' } },
+      b(6, 0, 500, { 'addr:housenumber': '999' }), // outside the zone
+    ],
+  };
+  const ring = square(at(90, 0).lng, at(90, 0).lat, 150 * M_LAT * 1.5).map(([la, ln]) => [la, ln]);
+  const hs = housesFromOverpass(json, ring);
+  const byId = Object.fromEntries(hs.map((h) => [h.id, h]));
+  assert.deepEqual(Object.keys(byId).sort(), ['osm-n11', 'osm-w1', 'osm-w2']);
+  assert.equal(byId['osm-w2'].address, '103 Elm St', 'address point joined to its building');
+  assert.equal(byId['osm-n11'].address, '109 Elm St');
+  const merged = mergeFresh({ ...byId['osm-w1'], moved: true, lat: 1, knocks: [{ o: 'no' }] }, byId['osm-w1']);
+  assert.equal(merged.lat, 1, 'a house the rep moved keeps its spot');
+  assert.equal(merged.knocks.length, 1);
+});
+
+// ---------- county import ----------
+test('county import guesses columns, builds houses, and enriches existing ones', () => {
+  const keys = ['OBJECTID', 'PARCEL_ID', 'OWNER_ADDR', 'SITUS_ADDR', 'SALE_DATE', 'ACRES'];
+  assert.deepEqual(guessMapping(keys), { full: 'SITUS_ADDR', num: '', street: '', parcel: 'PARCEL_ID', sale: 'SALE_DATE' });
+  assert.deepEqual(guessMapping(['ADDNUM', 'STREETNAME', 'PIN']), { full: '', num: 'ADDNUM', street: 'STREETNAME', parcel: 'PIN', sale: '' });
+  const poly = (dx, dy) => ({ type: 'Polygon', coordinates: [square(at(dx, dy).lng, at(dx, dy).lat, 12 * M_LAT).map(([la, ln]) => [ln, la])] });
+  const fc = { type: 'FeatureCollection', features: [
+    { type: 'Feature', geometry: poly(0, 0), properties: { PARCEL_ID: 'R100', SITUS_ADDR: '101 ELM ST', SALE_DATE: '2026-06-01' } },
+    { type: 'Feature', geometry: poly(40, 0), properties: { PARCEL_ID: 'R101', SITUS_ADDR: '', SALE_DATE: null } },
+    { type: 'Feature', geometry: poly(80, 0), properties: { PARCEL_ID: 'R102', SITUS_ADDR: '105 NW ELM ST', SALE_DATE: '2015-01-01' } },
+    { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[500000, 4800000], [500010, 4800000], [500010, 4800010]]] }, properties: { PARCEL_ID: 'R9', SITUS_ADDR: '1 X' } },
+  ] };
+  const feats = toFeatures(fc);
+  const { houses, skipped, badCoords } = featuresToHouses(feats, guessMapping(keys), { requireAddress: true });
+  assert.equal(houses.length, 2);
+  assert.equal(skipped, 1);
+  assert.equal(badCoords, 1, 'projected coordinates are refused, not misplaced');
+  assert.equal(houses[0].address, '101 Elm St');
+  assert.equal(houses[1].address, '105 NW Elm St');
+  assert.equal(titleCase('Mixed Case'), 'Mixed Case');
+  const g = new Grid();
+  const existing = [{ id: 'osm-w1', ...at(1, 1), address: null, knocks: [{ o: 'yes' }] }];
+  existing.forEach((h) => g.add(h));
+  const { add, update } = mergeImported(houses, existing, g);
+  assert.equal(add.length, 1);
+  assert.equal(update.length, 1);
+  assert.equal(update[0].id, 'osm-w1');
+  assert.equal(update[0].parcelId, 'R100');
+  assert.equal(update[0].address, '101 Elm St');
+  assert.equal(update[0].knocks.length, 1, 'knocks are kept');
+});
+
+// ---------- util ----------
+test('links and encoding', () => {
+  const obj = { id: 'x', a: '12 Ñandú Way', amt: 2400 };
+  assert.deepEqual(b64urlDecode(b64urlEncode(obj)), obj);
+  assert.ok(!/[+/=]/.test(b64urlEncode(obj)));
+  const cal = calendarLink({ title: 'Epoxy', start: '2026-12-02T00:00:00.000Z' });
+  assert.match(cal, /dates=20261202T000000Z%2F20261202T003000Z/);
+  assert.equal(smsLink('(208) 555-0100', 'hi there'), 'sms:2085550100?&body=hi%20there');
+  assert.match(fmtWhen(new Date(2026, 11, 2, 17), new Date(2026, 11, 1, 15)), /^Tomorrow 5:00 pm$/);
+});
+
+// ---------- three colours, lots ----------
+test('old records upgrade to three colours', () => {
+  const h = { id: 'x', outcome: 'follow_up', knocks: [{ t: '2026-11-01T18:00:00Z', o: 'follow_up' }], followUpAt: 'x', maybe: true, pendingAppt: {}, sign: false };
+  assert.ok(normalizeHouse(h));
+  assert.equal(h.outcome, 'no_answer');
+  assert.equal(h.knocks[0].o, 'no_answer');
+  assert.ok(!('followUpAt' in h) && !('maybe' in h) && !('pendingAppt' in h) && !('sign' in h));
+  const s = { id: 'y', outcome: null, knocks: [], sign: true };
+  normalizeHouse(s);
+  assert.equal(s.outcome, 'no');
+  assert.equal(s.reason, NO_SOLICITING);
+  assert.ok(!normalizeHouse({ id: 'z', outcome: 'yes', knocks: [{ o: 'yes' }] }), 'up-to-date records are left alone');
+});
+
+test('lead stages', () => {
+  assert.equal(leadStage({ outcome: 'yes' }), 'to_send');
+  assert.equal(leadStage({ outcome: 'yes', lead: { sentAt: 'x' } }), 'sent');
+  assert.equal(leadStage({ outcome: 'yes', result: { status: 'sold' } }), 'sold');
+  assert.equal(leadStage({ outcome: 'yes', result: { status: 'not_sold' } }), 'not_sold');
+});
+
+test('each house gets its own lot, and the lots fill the zone', () => {
+  const items = [];
+  for (let i = 0; i < 10; i++) { items.push({ id: 'n' + i, ...at(i * 25, 20) }); items.push({ id: 's' + i, ...at(i * 25, -20) }); }
+  const ring = [[-30, -60], [260, -60], [260, 60], [-30, 60]].map(([x, y]) => { const p = at(x, y); return [p.lat, p.lng]; });
+  const cells = lotCells(items, ring);
+  assert.equal(cells.size, 20);
+  let total = 0;
+  for (const c of cells.values()) total += areaM2(c);
+  assert.ok(Math.abs(total - areaM2(ring)) / areaM2(ring) < 0.01, `lots cover the zone: ${total} vs ${areaM2(ring)}`);
+  for (const h of items) assert.ok(inRing(h.lat, h.lng, cells.get(h.id)), 'every house sits inside its own lot');
+  const mid = areaM2(cells.get('n5'));
+  assert.ok(mid > 1300 && mid < 1700, `an inside lot is about 25 m x 60 m: ${mid}`);
+});

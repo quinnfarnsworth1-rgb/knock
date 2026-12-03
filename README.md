@@ -1,0 +1,130 @@
+# Knock
+
+A door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. It covers Phases 1 to 5 of the Door Knocking App Plan.
+
+The point is speed. At the door the screen shows the map, the house you're at, five outcome buttons and **Next**. With hands-free on, most doors need no tap at all.
+
+It's a plain website with no build step, no accounts, no paid services and no server. Everything is saved on the phone.
+
+## Putting it on your phone
+
+GPS, the microphone and offline mode only work when the site is served over **https**. Any free static host works. Two easy options:
+
+**GitHub Pages (free)**
+1. Make a GitHub repository and upload everything in this folder.
+2. In the repository go to Settings → Pages, choose "Deploy from a branch", then `main` and `/ (root)`.
+3. Open `https://<your-name>.github.io/<repo>/` on the phone.
+
+**Netlify Drop (free account)**
+1. Go to app.netlify.com/drop and drag this folder onto the page.
+2. Open the address it gives you on the phone.
+
+Then add it to the home screen:
+- **Android (Chrome):** menu ⋮ → Add to Home screen. This is the best setup: hands-free works well and Scott's reply links open straight into the app.
+- **iPhone (Safari):** Share → Add to Home Screen. See the iPhone notes below.
+
+Allow location (and the microphone, if you use hands-free) when asked.
+
+## Practice mode
+
+Want to try everything before you go out? Open **Settings → Practise on a pretend neighbourhood** (a brand-new app also offers it under **Draw a zone**). The app switches to a pretend Nampa-style neighbourhood with two weeks of made-up knocking, and everything works: tap doors, **Next**, hands-free with sample phrases, leads, sending to Scott, his reply, stats and timed runs.
+
+- You move by tapping **Next** (or the **Practice** button → Walk to the next house). Your phone's GPS isn't used.
+- Google Maps, texts and emails to Scott, and his reply are pretend, so nothing goes out.
+- Practice keeps its own data. Your real doors, leads and stats are untouched and come back when you tap **Leave** on the yellow bar at the bottom. Practice remembers where you got to; **Practice → Start practice over** resets it.
+
+## First day
+
+1. Open **Settings** (gear icon). Enter your name, your mobile, and Scott's mobile and/or email.
+2. Tap **Draw a zone**, then tap the map around the streets you'll knock and tap **Save zone**. Houses load from OpenStreetMap. Each house gets its own patch of land: green until you knock it, red after, so the red spreads across the zone as you work.
+3. Walk up to a house. The bar shows its address. Tap one outcome:
+
+   | Button | Dot | Meaning |
+   | --- | --- | --- |
+   | No answer | yellow | knocked, nobody came |
+   | No | red | answered, said no |
+   | Yes | green | wants a quote |
+
+   A no-soliciting sign? Tap the small **No soliciting** button next to the address: the house goes red with that reason. Every tap can be undone from the message that appears at the top.
+4. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
+
+Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
+
+## Hands-free (Phase 2)
+
+Tap the **mic** button once per session. After that:
+- When you arrive at a door, the mic light turns red and the app listens.
+- Say **"next door"** when you leave, or just walk away. The app works out the outcome, writes a one-line summary, tags the reason for a no (too expensive, renting, just moved in, already done, moving soon, do it myself, bad time), and colours the dot.
+- Say **"no answer"** to mark the door yellow at once.
+- If they say "come back later" or "maybe", the house stays yellow so it comes around again, with what they said in its notes.
+- To override, say **"mark yes"** or **"mark no"**, or just tap a button. A tap always wins, and the notes still attach.
+- After a few doors it learns your pitch (the lines you say at every door) and ignores them. That way "free quote" in your pitch isn't mistaken for the homeowner asking for one.
+
+You can change the keywords in Settings. The app never speaks.
+
+**What to know about voice:**
+- The summary and outcome are worked out on the phone by matching common phrases. No paid AI is involved, and it costs nothing. It handles everyday answers well, but it is not as smart as an AI summary. When it can't tell, it says so and you tap.
+- The app keeps **no audio**, only the words it heard. But the browser's speech recognition is the phone's own: Google on Android, Apple on iPhone. They may process the audio on their servers, so voice usually needs signal. Idaho is a one-party-consent state, but check with Scott before relying on it (as your plan says).
+- Keep the app open on screen while hands-free is on. It keeps the screen awake. Carry a power bank.
+
+## Leads and Scott (Phase 3)
+
+**Leads** sorts your yeses by where they stand: **To send**, **With Scott**, **Sold**, **Not sold**. Tap one to add the name, phone, email, garage size and measurements, then tap **Send to Scott ➤**. It opens a text (or an email) with everything filled in, plus a link.
+
+Scott taps the link, chooses **Sold** (with the amount) or **Not sold**, and taps the button that texts the result back to you. Tap the link in that text and the lead updates. No accounts are involved anywhere.
+
+On iPhone, links open in Safari rather than in the home-screen app, and the two keep separate data. If the result doesn't land, go to **Leads → Paste result** and paste Scott's text there. You can also mark Sold or Not sold yourself in the lead.
+
+## Runs (Phase 4)
+
+Tap the zone name at the top, then **Start a run**, and pick how long: 30 min, 1 h, 1½ h, 2 h or 3 h. There's no set number of doors. **Next** keeps taking you to the closest house you haven't knocked, street after street; when one neighbourhood is done it moves to the closest one after it. A pill on the map shows the time left and doors so far. When time's up you get a summary (doors, answered, yeses) and choose **Keep going** (30 more minutes) or **Finish for today**.
+
+## Stats (Phase 5)
+
+Pick **Today**, **7 days**, **30 days** or **All**, then read top to bottom:
+- **Your doors:** a circle showing how many doors you knocked, split into no answer, no and yes. Under it, **your formula**: at your rates, so many doors → so many yeses → so many sold, plus how many doors and how many yeses one sale takes. Under that, how long those doors take at your pace (for example, 1,000 doors at 17 doors an hour is about 59 hours). Tap the door number (1,000 to start) to work out any amount; the app remembers it.
+- **Your conversion:** two rings: the share of doors that turn into a yes, and the share of yeses Scott sells.
+- **Pace:** doors an hour, doors per yes, and money sold.
+- **When people answer:** your best hour, with a bar for each hour.
+- **Why people say no:** the top reasons.
+
+**Filters** live on the map (the button with three lines, top right): show only one colour or houses not knocked yet. **No answer, worth another try** (nobody home 14+ days ago) and **Old nos, worth another try** (6+ months ago) turn Next into a revisit run. The day counts are in Settings.
+
+## House data
+
+- **OpenStreetMap** is used by default. It's free and needs no key. Houses come from building outlines and address points. Some Nampa addresses, especially in new subdivisions, may be missing. Those show a "near" address, and you can drop pins where there's no house at all.
+- **Canyon County:** in Settings, tap **Import county houses** and choose a GeoJSON file or a zipped shapefile (include the `.prj`). This takes the county's free parcel download, or the address file from the public records request. The app guesses which columns hold the address, parcel ID and sale date, and you can correct them. Houses already on the map are updated, not duplicated, and your knocks are kept. Sale dates in the last 12 months get a ★ new-owner star.
+
+## Your data
+
+Everything lives on the phone. Use **Settings → Back up** often (weekly is good). It saves a file you can restore on a new phone. **Export spreadsheet (CSV)** gives a sheet of every knocked house and lead.
+
+Offline: once the app has loaded, it opens and logs doors with no signal. Map tiles you've already viewed are kept. Loading a new zone's houses and voice transcription need signal.
+
+## For Claude Code / developers
+
+| File | What it does |
+| --- | --- |
+| `index.html`, `styles.css` | The three tabs and all styling |
+| `js/main.js` | Screens, map, GPS, logging, voice flow, leads, routing UI, stats UI, settings |
+| `js/model.js` | The house record and the rules that read it (filters, undo) |
+| `js/store.js` | IndexedDB storage, backup and restore |
+| `js/geo.js` | Distances, polygons, per-house lots, spatial index, sunset times |
+| `js/osm.js` | Loads houses from OpenStreetMap (Overpass) |
+| `js/importer.js` | County GeoJSON or shapefile import |
+| `js/analyze.js` | Voice transcript → outcome, reason for no, summary |
+| `js/voice.js` | Browser speech recognition wrapper |
+| `js/routing.js` | Pace and walking-order helpers |
+| `js/stats.js`, `js/charts.js` | Phase 5 numbers and charts |
+| `scott.html`, `js/scott.js` | Scott's Sold / Not sold page |
+| `sw.js`, `manifest.webmanifest` | Offline support and install-to-home-screen |
+
+Tests:
+```
+npm test            # 21 logic tests (Node 18+)
+npm run e2e         # 122 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run serve       # local preview at http://localhost:8080
+npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
+                    # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)
+```
+The end-to-end test uses simulated GPS, a simulated microphone and a fake map service, so it runs without the internet.

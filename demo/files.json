@@ -1,0 +1,21 @@
+{
+  "b94adc9f066/demo/demo.css": "demo/demo.css",
+  "b94adc9f066/demo/demo.js": "demo/demo.js",
+  "b94adc9f066/demo/setup.js": "demo/setup.js",
+  "b94adc9f066/demo/world.js": "demo/world.js",
+  "b94adc9f066/js/analyze.js": "js/analyze.js",
+  "b94adc9f066/js/charts.js": "js/charts.js",
+  "b94adc9f066/js/geo.js": "js/geo.js",
+  "b94adc9f066/js/importer.js": "js/importer.js",
+  "b94adc9f066/js/main.js": "js/main.js",
+  "b94adc9f066/js/model.js": "js/model.js",
+  "b94adc9f066/js/osm.js": "js/osm.js",
+  "b94adc9f066/js/routing.js": "js/routing.js",
+  "b94adc9f066/js/stats.js": "js/stats.js",
+  "b94adc9f066/js/store.js": "js/store.js",
+  "b94adc9f066/js/util.js": "js/util.js",
+  "b94adc9f066/js/voice.js": "js/voice.js",
+  "b94adc9f066/styles.css": "styles.css",
+  "b94adc9f066/vendor/leaflet/leaflet.css": "vendor/leaflet/leaflet.css",
+  "b94adc9f066/vendor/leaflet/leaflet.js": "vendor/leaflet/leaflet.js"
+}

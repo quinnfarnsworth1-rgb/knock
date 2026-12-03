@@ -1,0 +1,644 @@
+// End-to-end test: drives the real app in a phone-sized Chromium with fake GPS,
+// a fake map service, a fake microphone and Scott's page. Run: node tests/e2e.cjs
+// Screenshots land in tests/screens/.
+process.env.TZ = 'America/Boise'; // same clock as the browser below
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const SHOTS = path.join(__dirname, 'screens');
+const PORT = 8765;
+const BASE = `http://localhost:${PORT}/`;
+fs.mkdirSync(SHOTS, { recursive: true });
+
+// ---------- a fake neighbourhood in Nampa ----------
+const O = { lat: 43.56, lng: -116.59 };
+const M_LAT = 1 / 111320, M_LNG = 1 / (111320 * Math.cos(43.56 * Math.PI / 180));
+const at = (x, y) => ({ lat: O.lat + y * M_LAT, lng: O.lng + x * M_LNG });
+const box = (x, y, hw = 7, hh = 6) => [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh], [-hw, -hh]].map(([dx, dy]) => { const p = at(x + dx, y + dy); return { lat: p.lat, lon: p.lng }; });
+
+const HOMES = []; // { id, x, y, addr }
+let wid = 1000, nid = 5000;
+function street(name, y, base) {
+  for (let i = 0; i < 11; i++) {
+    HOMES.push({ id: wid++, x: i * 25, y: y + 20, addr: `${base + 1 + i * 2} ${name}` });
+    HOMES.push({ id: wid++, x: i * 25, y: y - 20, addr: `${base + i * 2} ${name}` });
+  }
+}
+street('W Elm St', 0, 100);
+street('W Oak St', 100, 200);
+const elements = [];
+for (const h of HOMES) {
+  const tags = { building: 'house' };
+  const [num, ...rest] = h.addr.split(' ');
+  if (h.addr === '109 W Elm St' || h.addr === '213 W Oak St') {
+    // address only on a point inside the building
+    const p = at(h.x + 1, h.y + 1);
+    elements.push({ type: 'node', id: nid++, lat: p.lat, lon: p.lng, tags: { 'addr:housenumber': num, 'addr:street': rest.join(' ') } });
+  } else if (h.addr === '121 W Elm St') {
+    h.addr = null; // no address anywhere on the map
+  } else {
+    tags['addr:housenumber'] = num; tags['addr:street'] = rest.join(' ');
+  }
+  elements.push({ type: 'way', id: h.id, tags, geometry: box(h.x, h.y) });
+}
+elements.push({ type: 'way', id: 9001, tags: { building: 'garage' }, geometry: box(12, 35, 4, 3) });
+elements.push({ type: 'way', id: 9002, tags: { building: 'retail', shop: 'convenience', name: 'Corner Mart' }, geometry: box(-60, 0, 10, 10) });
+const OVERPASS = { version: 0.6, elements };
+const byAddr = (a) => HOMES.find((h) => h.addr === a);
+const homeId = (a) => 'osm-w' + byAddr(a).id;
+
+// ---------- test helpers ----------
+const results = [];
+let page, ctx, consoleErrors = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail ? '  -> ' + detail : ''}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const K = (fn, arg) => page.evaluate(fn, arg);
+const house = (id) => K((id) => { const h = window.__knock.S.houses.get(id); return h ? JSON.parse(JSON.stringify(h)) : null; }, id);
+const text = (sel) => page.locator(sel).first().innerText();
+async function waitFor(fn, arg, timeout = 5000) {
+  try { await page.waitForFunction(fn, arg, { timeout }); return true; } catch { return false; }
+}
+async function gps(x, y, acc = 8) {
+  const p = at(x, y);
+  await ctx.setGeolocation({ latitude: p.lat, longitude: p.lng, accuracy: acc });
+  const ok = await waitFor(([la, ln]) => { const r = window.__knock.R.pos; return r && Math.abs(r.lat - la) < 1e-7 && Math.abs(r.lng - ln) < 1e-7; }, [p.lat, p.lng], 3000);
+  if (!ok) await K(([la, ln, a]) => window.__knock.setPos(la, ln, a), [p.lat, p.lng, acc]); // fallback if the emulator does not push updates
+  await sleep(120);
+}
+async function mapPoint(x, y) {
+  const p = at(x, y);
+  return K(([la, ln]) => { const pt = window.__knock.R.map.latLngToContainerPoint([la, ln]); const r = document.getElementById('map').getBoundingClientRect(); return { x: pt.x + r.left, y: pt.y + r.top }; }, [p.lat, p.lng]);
+}
+async function tapOutcome(o) { await sleep(400); await page.click(`#outcomes button[data-o="${o}"]`); await sleep(150); }
+async function shot(name) { await sleep(250); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); }
+async function pickFilter(label) {
+  await page.click('#filter-btn');
+  await page.evaluate((label) => {
+    const o = [...document.querySelectorAll('#sheet .option')].find((b) => b.querySelector('.grow').firstChild.textContent.trim() === label);
+    o.click();
+  }, label);
+  await sleep(250);
+}
+async function sheetButton(label) { await page.locator('#sheet button', { hasText: label }).first().click(); await sleep(150); }
+async function fillLabeled(label, value) {
+  const input = page.locator(`#sheet input[aria-label="${label}"], #sheet textarea[aria-label="${label}"]`).first();
+  await input.fill(value);
+  await input.dispatchEvent('change');
+}
+
+async function mocks(context, tilePng) {
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  await context.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: cors, body: tilePng }));
+  for (const host of ['https://overpass-api.de/**', 'https://overpass.kumi.systems/**']) {
+    await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(OVERPASS) }));
+  }
+  await context.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ address: { house_number: '330', road: 'W Elm St' } }) }));
+}
+
+const FAKE_SPEECH = () => {
+  // Stands in for the browser's speech recognition so the voice flow can be driven by the test.
+  class FakeSR {
+    start() { window.__sr = this; setTimeout(() => this.onstart && this.onstart(), 0); }
+    stop() { setTimeout(() => this.onend && this.onend(), 0); }
+    abort() { setTimeout(() => this.onend && this.onend(), 0); }
+  }
+  window.SpeechRecognition = FakeSR;
+  window.__say = (t) => { const res = [{ transcript: t }]; res.isFinal = true; window.__sr.onresult({ resultIndex: 0, results: [res] }); };
+  window.__knockNoNav = true;
+};
+
+function watchErrors(p) {
+  p.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push('console: ' + m.text()); });
+}
+
+(async () => {
+  const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
+  await sleep(800);
+  const browser = await chromium.launch();
+  try {
+    // A plain map-coloured tile so screenshots look like a map background.
+    const tp = await browser.newPage({ viewport: { width: 256, height: 256 } });
+    await tp.setContent('<body style="margin:0;background:#ece9e2"><div style="position:absolute;left:0;top:120px;width:256px;height:14px;background:#fff"></div></body>');
+    const tilePng = await tp.screenshot();
+    await tp.close();
+
+    // ================= Main flow (no service worker, so the fakes stay in charge) =================
+    const start = at(0, 20);
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true,
+      permissions: ['geolocation'], geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 },
+      serviceWorkers: 'block', acceptDownloads: true, locale: 'en-US', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    await ctx.addInitScript(FAKE_SPEECH);
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+
+    // --- Phase 1: onboarding and drawing a zone
+    check('Onboarding asks for a zone first', (await text('#house-address')) === 'Start by drawing a zone');
+    check('A brand-new app also offers to practise first', await page.locator('#practice-start').isVisible());
+    await shot('01-onboarding');
+    await page.click('#start-zone');
+    check('Draw mode shows its bar', await page.locator('#draw-bar').isVisible());
+    await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 16, { animate: false }), [at(125, 50).lat, at(125, 50).lng]);
+    await sleep(200);
+    for (const [x, y] of [[-25, -45], [280, -45], [280, 145], [-25, 145]]) { const p = await mapPoint(x, y); await page.mouse.click(p.x, p.y); await sleep(120); }
+    check('Four taps make a 4-corner outline', (await K(() => window.__knock.R.drawing.pts.length)) === 4);
+    await page.click('#draw-done');
+    await page.locator('#sheet input').fill('Sunset Ridge');
+    await sheetButton('Save and load houses');
+    const loaded = await waitFor(() => /houses loaded/.test(document.getElementById('toast').innerText), null, 8000);
+    const nHouses = await K(() => window.__knock.S.houses.size);
+    check('Houses load from the map service when a zone is saved', loaded && nHouses === 44, `houses=${nHouses}`);
+    check('Garages and shops are left out', !(await house('osm-w9001')) && !(await house('osm-w9002')));
+    check('An address point is joined to its building', (await house(homeId('109 W Elm St'))).address === '109 W Elm St');
+    check('Every house is assigned to the zone', await K(() => [...window.__knock.S.houses.values()].every((h) => h.zoneId)));
+
+    // --- Phase 1: GPS picks the house, one tap logs it
+    await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 18, { animate: false }), [start.lat, start.lng]);
+    await gps(0, 20);
+    check('GPS shows the house you are standing at', (await text('#house-address')) === '101 W Elm St', await text('#house-address'));
+    await shot('02-at-the-door');
+    const t0 = Date.now();
+    await tapOutcome('no_answer');
+    const h101 = await house(homeId('101 W Elm St'));
+    check('One tap logs No answer (yellow)', h101.outcome === 'no_answer' && h101.knocks.length === 1);
+    check('Logging is instant (under 1 s)', Date.now() - t0 < 1000 + 550);
+    const dotColor = await K((id) => window.__knock.R.layers.houses.getLayers().filter((l) => l.options.fillColor === '#f0b400').length, null);
+    check('The yellow dot appears on the map', dotColor >= 1);
+    const lots = await K(() => { const L_ = window.__knock.R.layers.zones.getLayers(); return { red: L_.filter((l) => l.options.fillColor === '#e03131').length, green: L_.filter((l) => l.options.fillColor === '#2b8a3e').length }; });
+    check('That house\'s own patch of land turns red; the rest stays green', lots.red === 1 && lots.green === 43, JSON.stringify(lots));
+    await page.locator('#toast button', { hasText: 'Undo' }).click();
+    await sleep(200);
+    check('Undo takes the knock back', (await house(homeId('101 W Elm St'))).outcome === null);
+    await tapOutcome('no_answer');
+    await sleep(100);
+    await page.click('#outcomes button[data-o="no"]'); // within 350 ms: ignored as a double tap
+    check('A fast double tap is ignored', (await house(homeId('101 W Elm St'))).knocks.length === 1);
+
+    // --- Phase 1: Next
+    await page.click('#next');
+    await sleep(200);
+    const ext = await K(() => window.__knock.R.lastExternal);
+    const p103 = byAddr('103 W Elm St');
+    const want = at(p103.x, p103.y);
+    check('Next picks the nearest unknocked house in the zone', (await text('#house-address')) === '103 W Elm St', await text('#house-address'));
+    const dest = (ext.match(/destination=([-\d.]+),([-\d.]+)/) || []).slice(1).map(Number);
+    const off = dest.length ? Math.hypot((dest[0] - want.lat) * 111320, (dest[1] - want.lng) * 80640) : 1e9;
+    check('Next opens walking directions in Google Maps to that house', /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/.test(ext) && /travelmode=walking/.test(ext) && off < 3, ext);
+    await gps(25, 20);
+    await tapOutcome('no');
+    check('No is logged (red)', (await house(homeId('103 W Elm St'))).outcome === 'no');
+
+    // No-soliciting sign: one tap makes the house red
+    await gps(50, 20);
+    await sleep(400);
+    await page.click('#nosolicit');
+    await sleep(200);
+    const h105 = await house(homeId('105 W Elm St'));
+    check('No-soliciting button turns the house red with that reason', h105.outcome === 'no' && h105.reason === 'No soliciting sign' && h105.knocks.length === 1);
+    check('Only three result buttons on the screen', (await page.locator('#outcomes button').count()) === 3);
+
+    // Yes
+    await gps(75, 20);
+    await tapOutcome('yes');
+    check('Yes is logged (green)', (await house(homeId('107 W Elm St'))).outcome === 'yes');
+    check('Leads badge counts the unsent yes', (await text('#leads-badge')) === '1');
+
+    // Drop pin where there is no house, then drag it
+    await gps(320, 60);
+    check('Away from houses the bar says "No house here"', (await text('#house-address')) === 'No house here');
+    await page.click('#drop-pin');
+    await sleep(300);
+    const pinId = await K(() => window.__knock.R.current);
+    const pin = await house(pinId);
+    check('Drop pin makes a new house where you stand', pin && pin.source === 'pin' && Math.abs(pin.lat - at(320, 60).lat) < 1e-6);
+    await waitFor((id) => !!window.__knock.S.houses.get(id).approxTried, pinId, 4000);
+    check('A dropped pin gets a "near" address', (await text('#house-address')) === 'Near 330 W Elm St', await text('#house-address'));
+    const pinEl = await page.locator('.pin').first().boundingBox();
+    const under = await K(([x, y]) => { const e = document.elementFromPoint(x, y); return (e.className || e.tagName) + ' < ' + (e.parentNode && e.parentNode.className); }, [pinEl.x + 17, pinEl.y + 30]);
+    await page.mouse.move(pinEl.x + 17, pinEl.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(pinEl.x + 47, pinEl.y + 30, { steps: 6 });
+    await page.mouse.move(pinEl.x + 77, pinEl.y + 30, { steps: 6 });
+    await page.mouse.up();
+    await sleep(300);
+    const moved = await house(pinId);
+    check('Dragging the pin moves the house', moved.moved === true && moved.lng > pin.lng, `${pin.lng} -> ${moved.lng}; under finger: ${under}; box ${JSON.stringify(pinEl)}`);
+    await tapOutcome('no_answer');
+
+    // Tapping a different house on the map picks it
+    await gps(0, 20);
+    await page.click('#locate'); // the pin drag paused following; the rep taps "follow me"
+    await sleep(400);
+    check('Follow-me button re-centres on you', await K(() => window.__knock.R.follow === true));
+    const p102 = await mapPoint(0, -20);
+    await page.mouse.click(p102.x, p102.y);
+    await sleep(200);
+    check('Tapping a house on the map picks it', (await text('#house-address')) === '100 W Elm St', await text('#house-address'));
+    await shot('03-knocking');
+
+    // --- Map filters (filter button on the map)
+    for (const [label, color] of [['No', '#e03131'], ['No answer', '#f0b400'], ['Yes', '#2b8a3e']]) {
+      await pickFilter(label);
+      const f2 = await K(() => window.__knock.R.layers.houses.getLayers().map((l) => l.options.fillColor).filter((c) => c && c !== '#ffffff'));
+      check(`"${label}" filter shows only those dots`, f2.length >= 1 && f2.every((c) => c === color), JSON.stringify(f2));
+    }
+    check('Filter chip says what is showing', /Showing: Yes/.test(await text('#filter-chip')));
+    check('Filter button lights up while a filter is on', await page.locator('#filter-btn.active').count() === 1);
+    await page.click('#filter-chip');
+    check('Tapping the chip clears the filter', await K(() => window.__knock.S.ui.filter === 'all'));
+
+    // --- Data survives closing the app
+    const before = await K(() => [...window.__knock.S.houses.values()].filter((h) => h.knocks && h.knocks.length).length);
+    await page.reload();
+    await waitFor(() => window.__knock && window.__knock.S.houses.size > 0);
+    const after = await K(() => [...window.__knock.S.houses.values()].filter((h) => h.knocks && h.knocks.length).length);
+    check('Knocks survive closing and reopening the app', before === after && before >= 5, `${before} vs ${after}`);
+    check('Zone survives too', (await K(() => window.__knock.S.zones.size)) === 1);
+    check('Filter chip stays hidden when showing everything', await page.locator('#filter-chip').isHidden());
+    await gps(0, 20);
+    check('After reopening, the map zooms to you at street level', (await K(() => window.__knock.R.map.getZoom())) >= 18);
+
+    // --- Backup and CSV export
+    await page.click('#gear');
+    const [dl] = await Promise.all([page.waitForEvent('download'), sheetButton('Back up (save a file)')]);
+    const backup = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+    check('Backup file holds every house and zone', backup.app === 'knock' && backup.houses.length === nHouses + 1 && backup.zones.length === 1);
+    check('Backup time is remembered', await K(() => !!window.__knock.S.settings.lastBackup));
+    await page.keyboard.press('Escape');
+    await page.click('#gear');
+    const [dl2] = await Promise.all([page.waitForEvent('download'), sheetButton('Export spreadsheet (CSV)')]);
+    const csv = fs.readFileSync(await dl2.path(), 'utf8');
+    check('CSV export lists the knocked houses', csv.split('\n')[0].startsWith('address,lat,lng') && /107 W Elm St/.test(csv));
+    await page.keyboard.press('Escape');
+
+    // --- Phase 2: hands-free voice
+    await K(() => { window.__knockNoNav = true; });
+    await page.click('#mic');
+    await waitFor(() => window.__knock.R.voiceState === 'listening');
+    check('Mic button turns hands-free on', await page.locator('#mic.on').count() === 1);
+    await gps(100, 20); // 109 W Elm St
+    check('Arriving at a door starts recording (mic light)', await K(() => !!window.__knock.R.seg) && (await page.locator('#mic.rec').count()) === 1);
+    await K(() => { window.__say('Hi there, we are doing free epoxy garage floor quotes this week'); window.__say('We rent the house, sorry'); window.__say('next door'); });
+    await sleep(400);
+    const h109 = await house(homeId('109 W Elm St'));
+    const k109 = h109.knocks[h109.knocks.length - 1];
+    check('"next door" stops recording and the app logs the outcome', h109.outcome === 'no' && k109.src === 'voice', JSON.stringify(k109));
+    check('Reason for no is tagged from the conversation', k109.reason === 'Renting' && h109.reason === 'Renting');
+    check('A summary is saved, the transcript is text only', /No — renting/.test(k109.summary) && typeof k109.transcript === 'string' && !('audio' in k109));
+    check('Mic light goes off after "next door"', (await page.locator('#mic.rec').count()) === 0);
+    await sleep(300);
+    check('The same door does not start recording again', await K(() => !window.__knock.R.seg));
+
+    await gps(125, 20); // 111
+    await K(() => { window.__say('I would need to talk to my wife first'); window.__say('can you come back tomorrow at 5'); });
+    await gps(150, 20); // walk away to 113: closes the conversation at 111
+    await sleep(300);
+    const h111 = await house(homeId('111 W Elm St'));
+    check('Walking away ends the recording and logs it', h111.knocks.length === 1 && h111.knocks.at(-1).src === 'voice', h111.outcome);
+    check('"Come back later" stays yellow so the house comes around again', h111.outcome === 'no_answer' && /Come back later — tomorrow at 5/.test(h111.knocks.at(-1).summary), h111.knocks.at(-1).summary);
+    check('No appointment card any more', (await page.locator('#appt-card').count()) === 0);
+    await shot('04-voice');
+
+    await K(() => window.__say('No answer'));
+    await sleep(250);
+    check('Saying "no answer" marks the door yellow at once', (await house(homeId('113 W Elm St'))).outcome === 'no_answer');
+
+    await gps(175, 20); // 115
+    await K(() => { window.__say('Hi there, we are doing free epoxy garage floor quotes this week'); window.__say('oh how much would it cost for our three car garage'); window.__say('sounds good, send me a quote'); window.__say('next door'); });
+    await sleep(300);
+    const h115 = await house(homeId('115 W Elm St'));
+    check('A yes is heard and logged green', h115.outcome === 'yes', h115.outcome);
+    check('Summary keeps the garage size', /3-car garage/.test(h115.knocks.at(-1).summary), h115.knocks.at(-1).summary);
+
+    await gps(200, 20); // 117: forced outcome
+    await K(() => { window.__say('we will see'); window.__say('mark yes'); window.__say('next door'); });
+    await sleep(300);
+    check('"mark yes" forces a yes', (await house(homeId('117 W Elm St'))).outcome === 'yes');
+
+    await gps(225, -20); // 118: tap during a recording keeps the tap, adds the notes
+    await K(() => window.__say('we just moved in last month'));
+    await tapOutcome('no');
+    await gps(250, -20);
+    await sleep(300);
+    const h118 = await house(homeId('118 W Elm St'));
+    check('A tap during recording wins; the notes still attach', h118.knocks.length === 1 && h118.knocks[0].src === 'tap' && h118.knocks[0].reason === 'Just moved in' && /moved in/.test(h118.notes), JSON.stringify({ k: h118.knocks, notes: h118.notes }));
+    await page.click('#mic');
+    check('Mic button turns hands-free off', await K(() => !window.__knock.R.voice.want));
+
+    // --- Phase 3: leads to Scott and back
+    await page.click('#gear');
+    await fillLabeled('Your name', 'Rep');
+    await fillLabeled('Your mobile (for Scott\'s replies)', '208-555-0199');
+    await fillLabeled('Mobile', '208-555-0100');
+    await page.keyboard.press('Escape');
+    check('Settings are saved', await K(() => window.__knock.S.settings.scottPhone === '208-555-0100' && window.__knock.S.settings.repPhone === '208-555-0199'));
+    await page.click('.tab[data-tab="leads"]');
+    check('Leads opens on the yeses still to send', /To send\s*3/.test(await text('#lead-tabs')) && (await page.locator('#leads-list .lead').count()) === 3, await text('#lead-tabs'));
+    await shot('05-leads');
+    await page.locator('#leads-list .lead', { hasText: '107 W Elm St' }).click();
+    await fillLabeled('Name', 'Pat Doe');
+    await fillLabeled('Phone', '208-555-0123');
+    await page.locator('#sheet .chips button', { hasText: '2-car' }).click();
+    await fillLabeled('Measurements', '22 x 24 ft');
+    await sleep(150);
+    await shot('06-lead-details');
+    await sheetButton('Send to Scott');
+    const sms = await K(() => window.__knock.R.lastExternal);
+    const body = decodeURIComponent(sms.split('&body=')[1] || '');
+    check('Send arrow texts Scott', sms.startsWith('sms:2085550100?&body='), sms.slice(0, 40));
+    check('Message carries name, phone, garage, measurements, notes', /Name: Pat Doe/.test(body) && /Phone: 208-555-0123/.test(body) && /Garage: 2-car/.test(body) && /Measurements: 22 x 24 ft/.test(body), body);
+    const scottUrl = (body.match(/https?:\/\/\S+scott\.html#\S+/) || [])[0];
+    check('Message has Scott\'s sold/not-sold link', !!scottUrl);
+    check('Lead is marked sent', !!(await house(homeId('107 W Elm St'))).lead.sentAt);
+    await page.keyboard.press('Escape');
+    check('A sent lead moves to "With Scott"', /With Scott\s*1/.test(await text('#lead-tabs')), await text('#lead-tabs'));
+
+    const sp = await ctx.newPage();
+    watchErrors(sp);
+    await sp.goto(scottUrl);
+    check('Scott\'s page shows the lead', (await sp.locator('#addr').innerText()) === '107 W Elm St' && /Pat Doe/.test(await sp.locator('#who').innerText()));
+    await sp.click('#b-sold');
+    await sp.fill('#amount', '2,400');
+    await sleep(100);
+    await sp.screenshot({ path: path.join(SHOTS, '07-scott-page.png') });
+    const href = await sp.getAttribute('#send', 'href');
+    const reply = decodeURIComponent(href.split('&body=')[1] || '');
+    check('Scott\'s page texts the rep back, no account needed', href.startsWith('sms:2085550199?&body=') && /SOLD \$2,400/.test(reply), href.slice(0, 50));
+    const resultLink = (reply.match(/https?:\/\/\S+#result=\S+/) || [])[0];
+    await sp.close();
+    await page.goto(resultLink);
+    await waitFor(() => window.__knock && window.__knock.S.houses.size > 0);
+    await waitFor((id) => !!(window.__knock.S.houses.get(id) || {}).result, homeId('107 W Elm St'), 4000);
+    const h107 = await house(homeId('107 W Elm St'));
+    check('Tapping Scott\'s reply records Sold with the amount', h107.result && h107.result.status === 'sold' && h107.result.amount === 2400, JSON.stringify(h107.result));
+    check('The result link is cleared from the address bar', !/result=/.test(page.url()));
+
+    // Paste a result by hand (for iPhone home-screen installs)
+    const code = await K((id) => { const s = JSON.stringify({ id, a: '115 W Elm St', s: 'not_sold', t: new Date().toISOString() }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, homeId('115 W Elm St'));
+    await page.click('.tab[data-tab="leads"]');
+    await page.click('#paste-result');
+    await page.locator('#sheet textarea').fill(`Lead result for 115 W Elm St: NOT SOLD\nTap to record it in Knock: ${BASE}#result=${code}`);
+    await sheetButton('Record result');
+    check('Pasting Scott\'s text records the result', (await house(homeId('115 W Elm St'))).result?.status === 'not_sold');
+    check('Leads are grouped by where they stand with Scott', /Sold\s*1/.test(await text('#lead-tabs')) && /Not sold\s*1/.test(await text('#lead-tabs')), await text('#lead-tabs'));
+
+    // --- Phase 4: timed runs (no fixed number of doors)
+    await page.click('.tab[data-tab="knock"]');
+    await page.click('#zone-chip');
+    await sheetButton('Start a run');
+    await page.locator('#sheet .chips button', { hasText: '1 h' }).click();
+    await sleep(300);
+    const run = await K(() => window.__knock.S.ui.run);
+    check('A run starts with a timer, not a fixed number of doors', run && Math.round((new Date(run.endsAt) - new Date(run.start)) / 60000) === 60 && /60 min left · 0 doors/.test(await text('#run-pill')), JSON.stringify(run) + ' ' + await text('#run-pill'));
+    const startedAt = await K(() => window.__knock.R.current);
+    await page.click('#next');
+    await sleep(200);
+    const firstStop = await K(() => window.__knock.R.current);
+    check('During a run, Next keeps going to the closest house', firstStop && firstStop !== startedAt);
+    await tapOutcome('no_answer');
+    await page.click('#next');
+    await sleep(200);
+    await tapOutcome('no');
+    check('The run pill counts doors as you go', /2 doors/.test(await text('#run-pill')), await text('#run-pill'));
+    await K(() => { const r = window.__knock.S.ui.run; r.endsAt = new Date(Date.now() - 1000).toISOString(); window.__knock.checkRun(); });
+    await sleep(300);
+    const sheetText = (await text('#sheet')).replace(/\s+/g, ' ');
+    check('When time is up, a summary shows the run and asks to keep going', /Your run is done/.test(sheetText) && /2 doors/.test(sheetText) && /1 answered/.test(sheetText) && /Keep going/.test(sheetText), sheetText.slice(0, 200));
+    await sheetButton('Keep going');
+    const run2 = await K(() => window.__knock.S.ui.run);
+    check('Keep going adds 30 more minutes', run2 && new Date(run2.endsAt) - Date.now() > 29 * 60000 && !run2.prompted);
+    await shot('08-run');
+    await page.click('#run-pill');
+    await sheetButton('End run');
+    check('Ending the run clears the timer', (await K(() => !window.__knock.S.ui.run)) && await page.locator('#run-pill').isHidden());
+
+    // Old yellows: revisit filter drives Next
+    await K((id) => { const h = window.__knock.S.houses.get(id); h.knocks[0].t = new Date(Date.now() - 20 * 864e5).toISOString(); }, homeId('101 W Elm St'));
+    await pickFilter('No answer, worth another try');
+    await gps(250, 120);
+    await page.click('#next');
+    await sleep(200);
+    check('With "worth another try" on, Next goes back to old no-answers', (await K(() => window.__knock.R.current)) === homeId('101 W Elm St'));
+    await page.click('#filter-chip');
+
+    // --- County import: new-owner star
+    const recent = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    const sq = (x, y, s) => [[[-s, -s], [s, -s], [s, s], [-s, s], [-s, -s]].map(([dx, dy]) => { const p = at(x + dx, y + dy); return [p.lng, p.lat]; })];
+    const geo = { type: 'FeatureCollection', features: [
+      { type: 'Feature', geometry: { type: 'Polygon', coordinates: sq(250, 120, 12) }, properties: { PARCEL_ID: 'R2001', SITUS_ADDR: '221 W OAK ST', SALE_DATE: recent, OWNER_ADDR: 'PO BOX 1' } },
+      { type: 'Feature', geometry: { type: 'Polygon', coordinates: sq(262, 50, 8) }, properties: { PARCEL_ID: 'R2002', SITUS_ADDR: '400 W NEW CT', SALE_DATE: '2012-01-01' } },
+      { type: 'Feature', geometry: { type: 'Polygon', coordinates: sq(600, 50, 8) }, properties: { PARCEL_ID: 'R2003', SITUS_ADDR: '999 FAR AWAY', SALE_DATE: '2012-01-01' } },
+    ] };
+    const tmp = path.join(os.tmpdir(), 'parcels.geojson');
+    fs.writeFileSync(tmp, JSON.stringify(geo));
+    await page.click('#gear');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), sheetButton('Import county houses')]);
+    await chooser.setFiles(tmp);
+    await waitFor(() => /Import 3 features/.test(document.getElementById('sheet').innerText), null, 5000);
+    check('County file columns are guessed (address, parcel, sale date)', await K(() => [...document.querySelectorAll('#sheet select')].map((s) => s.value).join('|')) === 'SITUS_ADDR|||PARCEL_ID|SALE_DATE');
+    await sheetButton('Import');
+    await waitFor(() => /Imported/.test(document.getElementById('toast').innerText), null, 4000);
+    check('Import adds new houses and enriches existing ones', /Imported 1 new house and updated 1/.test(await text('#toast')), await text('#toast'));
+    const h221 = await house(homeId('221 W Oak St'));
+    check('Existing house gets its parcel and sale date', h221.parcelId === 'R2001' && h221.saleDate === recent);
+    check('Houses outside your zones are skipped', !(await house('pcl-R2003')));
+    await gps(0, 80);
+    const standingAt = await K(() => window.__knock.R.current);
+    await page.click('#next');
+    await sleep(200);
+    const nextId = await K(() => window.__knock.R.current);
+    const nearestOpen = await K(([la, ln, here]) => { let best = null, bd = 1e9; for (const h of window.__knock.S.houses.values()) { if ((h.knocks && h.knocks.length) || h.id === here) continue; const d = Math.hypot((h.lat - la) * 111320, (h.lng - ln) * 80640); if (d < bd) { bd = d; best = h.id; } } return best; }, [at(0, 80).lat, at(0, 80).lng, standingAt]);
+    check('Next goes to the closest unknocked house, not a far-away new owner', nextId === nearestOpen && nextId !== homeId('221 W Oak St'), `${nextId} vs ${nearestOpen}`);
+    await gps(237, 100);
+    await page.click('#next');
+    await sleep(200);
+    check('A new owner wins when it is practically next door', (await K(() => window.__knock.R.current)) === homeId('221 W Oak St'));
+    check('Bar shows the new-owner star', /★ New owner/.test(await text('#house-sub')));
+
+    // --- Phase 5: stats
+    await page.click('.tab[data-tab="stats"]');
+    await page.locator('#stats-body .stats-range button', { hasText: 'All' }).click();
+    await sleep(200);
+    const statsText = await text('#stats-body');
+    const flat = statsText.replace(/\s+/g, ' ');
+    check('Stats opens with how your doors turned out, in a circle chart', /Your doors/.test(flat) && (await page.locator('#stats-body .donut svg').count()) === 1 && (await page.locator('#stats-body .donut-legend li').count()) === 3, flat.slice(0, 200));
+    const knocked = await K(() => [...window.__knock.S.houses.values()].reduce((n, h) => n + (h.knocks ? h.knocks.length : 0), 0));
+    check('The circle\'s middle shows every door knocked', (await page.locator('#stats-body .donut-value').textContent()) === String(knocked), `${await page.locator('#stats-body .donut-value').textContent()} vs ${knocked}`);
+    const formulaText = (await page.locator('#stats-body .formula').innerText()).replace(/\s+/g, ' ');
+    const rates = await K(() => { let k = 0, y = 0; for (const h of window.__knock.S.houses.values()) for (const x of h.knocks || []) { k++; if (x.o === 'yes') y++; } return { k, y }; });
+    check('"Your formula" is doors → yeses → sold, with no answer rate', /yeses/.test(formulaText) && /sold/.test(formulaText) && !/answer/i.test(formulaText) && /One sale every [\d.,]+ doors \([\d.,½]+ (min|hours?)\)\. One sale every [\d.,]+ yeses\./.test(formulaText), formulaText);
+    const timeText = (await page.locator('#stats-body .formula-time').innerText()).replace(/\s+/g, ' ');
+    check('Under the formula: how long 1,000 doors takes at your pace', /^[\d,½]+ (min|hours?) to knock 1,000 doors, at \d+ doors an hour$/.test(timeText), timeText);
+    const doorsBox = page.locator('#stats-body .formula input');
+    check('Formula starts at 1,000 doors', (await doorsBox.inputValue()) === '1,000');
+    await doorsBox.fill('500');
+    const yesShown = await page.locator('#stats-body .formula .fstep b').first().innerText();
+    const expect = Math.round(500 * rates.y / rates.k);
+    check('Typing a door count recalculates the yeses', yesShown === (expect >= 10 ? expect.toLocaleString() : String(Math.round(500 * rates.y / rates.k * 10) / 10)), `${yesShown} vs ${expect}`);
+    const time500 = (await page.locator('#stats-body .formula-time').innerText()).replace(/\s+/g, ' ');
+    const paceShown = +((time500.match(/at (\d+) doors an hour/) || [])[1] || 0);
+    const hrs = 500 / paceShown;
+    check('Typing a door count recalculates the time too', /to knock 500 doors/.test(time500) && paceShown > 0 && (hrs < 1 || Math.abs(parseFloat(time500.replace('½', '.5')) - hrs) <= Math.max(0.6, hrs * 0.05)), time500);
+    await doorsBox.press('Enter');
+    await doorsBox.dispatchEvent('change');
+    check('The door count is remembered', await K(() => window.__knock.S.ui.formulaDoors === 500));
+    check('Two conversion rings: doors → yes, yes → sold', (await page.locator('#stats-body .ring').count()) === 2 && /Doors → yes/.test(flat) && /Yes → sold/.test(flat) && !/Answered/.test(flat));
+    check('Pace shows doors an hour, doors per yes and money sold', /doors an hour/.test(flat) && /doors per yes/.test(flat) && /\$2,400/.test(flat), flat.slice(0, 600));
+    check('Best time to knock is spelled out', /When people answer/.test(flat) && /(Your best hour is|Knock at a few different times)/.test(flat));
+    check('Reasons for no are listed', /Why people say no/.test(flat) && /Renting/.test(flat) && /Just moved in/.test(flat) && /No soliciting sign/.test(flat), flat.slice(0, 900));
+    check('Old cluttered sections are gone', !/Funnel|Forecast|After dark|By zone|Best days|turned into a yes/.test(flat));
+    const cols = page.locator('#stats-body .viz-cols').first();
+    await cols.locator('.viz-hit').last().hover();
+    const tipText = await cols.locator('.viz-tip').innerText().catch(() => '');
+    check('Tapping an hour shows its answer rate', await cols.locator('.viz-tip').isVisible() && /answered/.test(tipText) && /door/.test(tipText), tipText);
+    const bars = page.locator('#stats-body .viz-bars').first();
+    await bars.locator('.viz-row').nth(0).focus();
+    check('Keyboard focus on a reason shows its tooltip', await bars.locator('.viz-tip').isVisible());
+    await page.locator('#stats-body .stats-range button', { hasText: 'Today' }).click();
+    check('Switching to Today re-counts', /Your doors/.test(await text('#stats-body')));
+    await page.locator('#stats-body .stats-range button', { hasText: 'All' }).click();
+    await page.locator('#view-stats').evaluate((e) => e.scrollTo(0, 0));
+    await shot('09-stats');
+    await page.locator('#view-stats').evaluate((e) => e.scrollTo(0, 1500));
+    await shot('10-stats-more');
+
+    // --- Scott page with a broken link
+    const bad = await ctx.newPage();
+    watchErrors(bad);
+    await bad.goto(BASE + 'scott.html#nonsense');
+    check('Scott page explains a broken link', await bad.locator('#error').isVisible());
+    await bad.close();
+
+    // --- Practice mode: the real app on a pretend neighbourhood, kept apart from the real doors
+    await page.click('.tab[data-tab="knock"]');
+    const realNow = () => K(() => ({
+      houses: window.__knock.S.houses.size,
+      knocks: [...window.__knock.S.houses.values()].reduce((n, h) => n + (h.knocks ? h.knocks.length : 0), 0),
+      zones: [...window.__knock.S.zones.values()].map((z) => z.name).sort().join(', '),
+    }));
+    const realBefore = await realNow();
+    check('Outside practice mode none of the pretend code runs', await K(() => !window.__demo && !window.__knockPractice && !document.querySelector('.demo-fab') && document.getElementById('practice-bar').classList.contains('hidden')));
+    await page.click('#gear');
+    await sheetButton('Practise on a pretend neighbourhood');
+    check('Practice explains itself before it starts', /pretend neighbourhood/.test(await text('#sheet')) && /kept separately/.test(await text('#sheet')));
+    await Promise.all([page.waitForEvent('load'), page.locator('#sheet button', { hasText: 'Start practice' }).click()]);
+    await page.waitForFunction(() => window.__knock && window.__knockPractice && window.__knock.S.houses.size > 50 && window.__knock.R.current, null, { timeout: 15000 });
+    const practiceZones = await K(() => [...window.__knock.S.zones.values()].map((z) => z.name).join(', '));
+    check('Practice mode opens on the pretend neighbourhood, with a bar saying so', await page.locator('#practice-bar').isVisible() && /Practice mode/.test(await text('#practice-bar')) && /Sandstone Ridge/.test(practiceZones) && !practiceZones.includes('Sunset Ridge'), practiceZones);
+    const pFirst = await text('#house-address');
+    await tapOutcome('no');
+    const pFirstId = await K(() => window.__knock.R.current);
+    check('In practice a tap logs the door for real', (await K((id) => window.__knock.S.houses.get(id).outcome, pFirstId)) === 'no');
+    await page.click('#next');
+    await page.waitForFunction((a) => document.querySelector('#house-address').textContent !== a, pFirst, { timeout: 8000 });
+    check('In practice Next walks you to the next house', (await text('#house-address')) !== pFirst);
+    await shot('11-practice');
+    await page.click('.tab[data-tab="leads"]');
+    await page.locator('#lead-tabs button', { hasText: 'To send' }).click();
+    await page.locator('#leads-list .lead').first().click();
+    await sheetButton('Send to Scott');
+    await sheetButton('Text');
+    check('In practice sending to Scott is pretend: nothing is texted', /Text to Scott/.test(await text('#sheet')) && page.url().startsWith(BASE), page.url());
+    await page.keyboard.press('Escape');
+    await page.click('.tab[data-tab="knock"]');
+    await Promise.all([page.waitForEvent('load'), page.click('#practice-leave')]);
+    await waitFor(() => window.__knock && window.__knock.R.map && document.body.dataset.tab === 'knock');
+    await sleep(300);
+    const realAfter = await realNow();
+    check('Leaving practice brings back the real doors, untouched', JSON.stringify(realAfter) === JSON.stringify(realBefore) && !(await K(() => !!window.__demo)) && !(await page.locator('#practice-bar').isVisible()), `${JSON.stringify(realBefore)} -> ${JSON.stringify(realAfter)}`);
+    await page.click('#gear');
+    await sheetButton('Practise on a pretend neighbourhood');
+    await Promise.all([page.waitForEvent('load'), page.locator('#sheet button', { hasText: 'Start practice' }).click()]);
+    await page.waitForFunction(() => window.__knock && window.__knockPractice && window.__knock.S.houses.size > 50, null, { timeout: 15000 });
+    check('Practice remembers where you got to', (await K((id) => (window.__knock.S.houses.get(id) || {}).outcome, pFirstId)) === 'no');
+    await page.click('#gear');
+    check('Settings in practice offer a way out', /Leave practice mode/.test(await text('#sheet')));
+    await Promise.all([page.waitForEvent('load'), page.locator('#sheet button', { hasText: 'Leave practice mode' }).click()]);
+    await waitFor(() => window.__knock && window.__knock.R.map && document.body.dataset.tab === 'knock');
+    await sleep(300);
+    check('Real doors are still untouched after a second practice', JSON.stringify(await realNow()) === JSON.stringify(realBefore));
+    check('Practice keeps its data in its own database', await K(async () => !indexedDB.databases || (await indexedDB.databases()).map((d) => d.name).sort().join(',') === 'knock,knock-practice'));
+    await ctx.close();
+
+    // ================= Offline (service worker on) =================
+    ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['geolocation'], geolocation: { latitude: start.lat, longitude: start.lng }, timezoneId: 'America/Boise' });
+    await mocks(ctx, tilePng);
+    await ctx.addInitScript(() => { window.__knockNoNav = true; });
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    await K(([ring]) => window.__knock.createZone('Offline test', ring), [[[-25, -45], [280, -45], [280, 145], [-25, 145]].map(([x, y]) => { const p = at(x, y); return [p.lat, p.lng]; })]);
+    await waitFor(() => window.__knock.S.houses.size === 44, null, 6000);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.reload();
+    await waitFor(() => !!navigator.serviceWorker.controller, null, 5000);
+    await ctx.setOffline(true);
+    await page.reload();
+    await waitFor(() => window.__knock && window.__knock.S.houses.size > 0, null, 6000);
+    check('With no signal the app still opens from the phone', (await K(() => window.__knock.S.houses.size)) === 44);
+    await gps(0, 20);
+    await tapOutcome('yes');
+    check('With no signal a door still logs in one tap', (await house(homeId('101 W Elm St'))).outcome === 'yes');
+    await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 18, { animate: false }), [start.lat, start.lng]);
+    await sleep(300);
+    check('With no signal houses still draw on the map', await K(() => window.__knock.R.layers.houses.getLayers().length > 10));
+    await ctx.setOffline(false);
+    await ctx.close();
+
+    // ---- The demo also runs as a plain page on a computer (npm run demo), no Claude viewer needed ----
+    ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'America/Boise' });
+    const demoPage = await ctx.newPage();
+    const demoErrors = [];
+    demoPage.on('pageerror', (e) => demoErrors.push(e.message));
+    demoPage.on('console', (m) => { if (m.type() === 'error') demoErrors.push(m.text()); });
+    await demoPage.goto(BASE + 'demo/');
+    await demoPage.waitForFunction(() => window.__knock && window.__knock.S.houses.size > 50 && window.__knock.R.current, null, { timeout: 15000 });
+    check('The demo opens as a plain page on a laptop, with its sample neighbourhood', (await demoPage.locator('#house-address').innerText()).length > 3 && !(await demoPage.locator('#boot-error').count()));
+    check('The demo does not install the real app\'s offline cache', await demoPage.evaluate(async () => !navigator.serviceWorker || (await navigator.serviceWorker.getRegistrations()).length === 0));
+    check('No JavaScript errors in the laptop demo', demoErrors.length === 0, demoErrors.join(' | '));
+    await ctx.close();
+
+    // ---- The one-file demo opens by double-click: no server, no outside requests ----
+    ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'America/Boise' });
+    const onePage = await ctx.newPage();
+    const oneErrors = [], oneOutside = [];
+    onePage.on('pageerror', (e) => oneErrors.push(e.message));
+    onePage.on('console', (m) => { if (m.type() === 'error') oneErrors.push(m.text()); });
+    onePage.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) oneOutside.push(r.url()); });
+    await onePage.goto('file://' + path.join(ROOT, 'demo', 'knock-demo-standalone.html'));
+    await onePage.waitForFunction(() => window.__knock && window.__knock.S.houses.size > 50 && window.__knock.R.current, null, { timeout: 15000 });
+    const oneFirst = await onePage.locator('#house-address').innerText();
+    await onePage.click('#outcomes button[data-o="no"]');
+    await sleep(300);
+    await onePage.click('#next');
+    await onePage.waitForFunction((a) => document.querySelector('#house-address').textContent !== a, oneFirst, { timeout: 8000 });
+    check('The one-file demo opens from a double-clicked file and Next walks to the next house', !(await onePage.locator('#boot-error').count()));
+    check('The one-file demo needs nothing from the internet', oneOutside.length === 0, oneOutside.join(' | '));
+    check('No JavaScript errors in the one-file demo', oneErrors.length === 0, oneErrors.join(' | '));
+    await ctx.close();
+  } catch (e) {
+    console.error(e);
+    check('Test run finished without crashing', false, e.message);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+
+  check('No JavaScript errors in the app', consoleErrors.length === 0, consoleErrors.join(' | '));
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  process.exit(failed.length ? 1 : 0);
+})();

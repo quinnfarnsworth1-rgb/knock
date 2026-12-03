@@ -1,0 +1,52 @@
+# Knock: notes for Claude Code
+
+Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses go to Scott, who closes. Static PWA: plain HTML/CSS/ES modules, no build step, no server, no accounts, no paid services. Data lives on the phone (IndexedDB). The README explains the app for the rep; this file explains how to work on it.
+
+## Run it
+```
+npm run setup      # once: installs Playwright and its Chromium
+npm run serve      # http://localhost:8080
+npm test           # 21 logic tests
+npm run e2e        # 122 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
+```
+The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
+`node demo/build.mjs` also writes `demo/knock-demo.html` and `demo/files.json`: the same demo built for the Claude artifact viewer, using a content-hashed folder per build. That viewer refuses older Safari versions ("This browser isn't supported"). When that happens, use Chrome or `npm run demo`.
+Run both test suites after every change. Add an e2e check for every new behaviour.
+
+## Decisions the owner has made (keep them)
+- **Three colours only:** no answer = yellow `#f0b400`, no = red `#e03131`, yes = green `#2b8a3e`. Return appointments and follow-ups were removed on purpose ("we can add it later"). "Come back later" from voice counts as no answer.
+- **No-soliciting sign** turns the house red: outcome `no`, reason `No soliciting sign`. There's no separate flag.
+- **Map:** every house gets its own patch of land (Voronoi cell inside the zone). It's green until knocked and red once knocked (whatever the answer), so the red spreads as the rep works. The dot shows the outcome colour. Keep the dots tidy.
+- **Next** goes to the closest unknocked house and works street by street. When a zone is done it moves to the closest next zone. It must never jump to a random house. New owners (★) get only a 10 m bonus.
+- **Runs** are timed (30 min to 3 h), not a door count. When time is up the rep chooses Keep going (+30 min) or Finish.
+- **Stats:** keep them simple and calm, with circle charts. The order is:
+  1. a doughnut of doors (no answer / no / yes)
+  2. **the formula**: [editable doors, 1,000 to start] → yeses → sold, then the hours those doors take at the rep's pace, then "one sale every N doors (time), one sale every M yeses"
+  3. two rings (doors → yes, yes → sold)
+  4. pace
+  5. best hour
+  6. reasons for no
+
+  The owner does not want an answer rate.
+- Design: clean, modern, easy to use one-handed. The owner disliked "blocky, 2005" looks and busy screens. Colours are tokens in `styles.css`, with a dark mode.
+- The owner uses an **iPhone**. Test layouts at phone width.
+
+## Practice mode
+The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.
+Practice and every demo build store their data in the `knock-practice` IndexedDB database and the `knock-practice-ui` localStorage key, never in `knock`, so pretend data can't mix with or wipe real data. The e2e suite checks real data is byte-for-byte unchanged after practice.
+
+## Open items
+- Hosting the real app over https (GitHub Pages or Netlify). See the README.
+- The owner wants ideas from the LDS missionaries' "My Area Book" app. Ask what they liked about it.
+- Later, not now: multiple reps each with their own account, plus an admin who can see everyone's stats and open their accounts. That needs a backend. Today everything is single-user and on the device.
+
+## Where things are
+- `js/main.js`: all screens (map, house bar, leads, runs, stats, settings)
+- `js/model.js`: house record, outcomes, filters
+- `js/geo.js`: lots, distances
+- `js/stats.js`, `js/charts.js`: stats and charts
+- `js/analyze.js`, `js/voice.js`: hands-free voice
+- `scott.html`: Scott's Sold / Not sold page
+- `demo/`: the artifact demo (fake GPS, mic and neighbourhood)
+- `sw.js`: offline cache. Bump `VERSION` when shipping changes.

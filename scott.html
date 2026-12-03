@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14213d">
+<meta name="robots" content="noindex">
+<title>Lead result</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #f4f5f7; --surface: #fff; --text: #14171f; --muted: #5b6270; --line: #dde1e7; --navy: #14213d; --green: #2b8a3e; --red: #e03131;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1218; --surface: #191d26; --text: #f1f3f7; --muted: #a3abba; --line: #2c3240; --navy: #3b5bdb; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 17px; line-height: 1.4; }
+  main { max-width: 480px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) 16px 32px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 16px 0; }
+  .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button, .btn { font: inherit; font-weight: 800; border: 0; border-radius: 14px; min-height: 60px; padding: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .sold { background: var(--green); color: #fff; }
+  .notsold { background: var(--surface); color: var(--text); border: 2px solid var(--line); }
+  button[aria-pressed="true"] { outline: 3px solid var(--text); outline-offset: 2px; }
+  label { display: block; font-weight: 700; font-size: 15px; margin: 14px 0 6px; }
+  input { width: 100%; font: inherit; font-size: 20px; padding: 12px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--text); }
+  .send { background: var(--navy); color: #fff; width: 100%; margin-top: 16px; }
+  .send[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  .hidden { display: none !important; }
+  code { word-break: break-all; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="muted" id="from">Lead result</p>
+  <h1 id="addr">Loading…</h1>
+  <p class="muted" id="who"></p>
+
+  <div id="form">
+    <div class="card">
+      <p style="margin-top:0">Did this job sell?</p>
+      <div class="choice">
+        <button class="sold" id="b-sold" type="button" aria-pressed="false">Sold</button>
+        <button class="notsold" id="b-not" type="button" aria-pressed="false">Not sold</button>
+      </div>
+      <div id="amount-wrap" class="hidden">
+        <label for="amount">Job amount ($)</label>
+        <input id="amount" type="text" inputmode="decimal" placeholder="e.g. 2400" autocomplete="off">
+      </div>
+    </div>
+    <a id="send" class="btn send" aria-disabled="true" href="#">Text the result back</a>
+    <p class="muted" id="fallback-note"></p>
+    <p id="fallback" class="hidden"><code id="fallback-link"></code></p>
+  </div>
+  <p id="error" class="hidden">This link is incomplete. Ask for the lead to be sent again.</p>
+</main>
+<script type="module" src="js/scott.js"></script>
+</body>
+</html>
