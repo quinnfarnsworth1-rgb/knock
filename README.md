@@ -43,7 +43,7 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    - **Closest houses:** just go. **Next** always takes you to the closest house you haven't knocked, and more houses load ahead of you as you walk.
    - You can still draw your own zone ("Or draw your own zone"). Switch any time from the top-left button (**Where to knock**).
 
-   Houses load from OpenStreetMap and from the City of Nampa's and Ada County's official address lists, so new subdivisions that aren't on the map yet still have every house. Each house gets its own patch of land: green until you knock it, red after, so the red spreads as you work. If a house is still missing, drop a pin at its door (**Drop a pin here**).
+   Houses load from OpenStreetMap and from the City of Nampa's and Ada County's official address lists, so new subdivisions that aren't on the map yet still have every house. Each house gets its own patch of land: green until you knock it, red after, so the red spreads as you work. If a house is still missing, drop a pin at its door (**Drop a pin here**). New subdivisions get addresses before the houses are built, so if Next sends you to an empty lot, tap the address and **Not a house (empty lot)**: it's gone for good.
 5. Walk up to a house. The bar shows its address. Tap one outcome:
 
    | Button | Dot | Meaning |
@@ -136,7 +136,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 Tests:
 ```
 npm test            # 27 logic tests (Node 18+)
-npm run e2e         # 181 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run e2e         # 184 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

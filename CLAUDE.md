@@ -7,7 +7,7 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
 npm test           # 27 logic tests
-npm run e2e        # 181 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm run e2e        # 184 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -60,6 +60,7 @@ Houses come from two free sources, asked at the same time (`fetchHouses` in `js/
    - Ada County Address Points (`services2.arcgis.com/dgGjZc6xAH5m5JyP/.../Address_Points/FeatureServer/21`, CC0, updated weekly): Star, Eagle, Meridian, Kuna, Boise. Star's Canyon County side has only ~70 addresses (OSM covers it).
    `combineWithAddresses` matches them up: an address already on the map is skipped (`addressKey` treats "North Main Street" = "N Main St"), a map building with no number gets one, every other address becomes a house (`source: 'address'`, id `adr-<src>-<address>`). Apartments/units/spaces are left out, and so are addresses inside map buildings that aren't homes (shops, churches, apartment blocks). Once the address list answers, the map gets 4 s more; if slower, its houses merge in later (`mergeLateMap`) without doubles, and unknocked addresses inside shops are removed then. Either source alone is enough when the other is down. Not used (checked): IDWR statewide parcels (says it "cannot be shared outside IDWR", no addresses), City of Boise's Ada County Addresses (asks not to redistribute).
    `S.ui.housesVer` (2) makes areas loaded before the address lists load once more.
+   Address lists include lots that have an address but no house yet (Star, 2026-12-03: about 10,200 addresses inside the city limits vs 4,700–7,400 homes in other counts). The house sheet's **Not a house (empty lot)** removes one for good (`notAHouse`; ids kept in `S.ui.gone` so a reload doesn't bring it back; Undo in the toast).
 
 ## Practice mode
 The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.

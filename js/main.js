@@ -14,7 +14,7 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -1193,11 +1193,30 @@ async function mergeLateMap(json, b, ring, areas) {
   } catch (e) { console.error(e); }
 }
 
+/**
+ * An address with no house on it (a lot not built yet, a field): take it off the map for good,
+ * so Next skips it and reloading the area doesn't bring it back.
+ */
+async function notAHouse(h) {
+  closeSheet();
+  await removeHouse(h.id);
+  S.ui.gone = [...new Set([...(S.ui.gone || []), h.id])].slice(-5000);
+  saveUi();
+  if (R.lock && R.lock.id === h.id) R.lock = null;
+  updateCurrent(); refreshHouseViews();
+  toast(`${houseLabel(h)} is off the map.`, {
+    action: 'Undo',
+    onAction: async () => { S.ui.gone = (S.ui.gone || []).filter((id) => id !== h.id); saveUi(); await putHouse(h); updateCurrent(); refreshHouseViews(); },
+  });
+}
+
 /** Store houses fresh from the map, keeping the rep's work on ones already here. */
 async function mergeLoaded(fresh) {
   const out = [];
   let noAddr = 0;
+  const gone = new Set(S.ui.gone || []);
   for (const f of fresh) {
+    if (gone.has(f.id)) continue;
     const existing = S.houses.get(f.id);
     if (!existing) {
       // Skip a map house that duplicates an address-list house, imported house or dropped pin
@@ -1454,7 +1473,7 @@ function openHouse(h) {
     h.source === 'pin' ? el('button', { class: 'btn danger', type: 'button', text: 'Delete this pin', onclick: async () => {
       if (!(await confirmSheet('Delete this pin?', 'Its knocks go too.', 'Delete pin'))) return;
       await removeHouse(h.id); if (R.lock && R.lock.id === h.id) R.lock = null; updateCurrent(); refreshHouseViews();
-    } }) : null));
+    } }) : !isLead ? el('button', { class: 'btn ghost', type: 'button', text: 'Not a house (empty lot)', onclick: () => notAHouse(h) }) : null));
 
   const title = isLead && h.lead.name ? h.lead.name : houseLabel(h);
   const sub = isLead ? `${h.lead.name ? houseLabel(h) + ' · ' : ''}${STAGES.find((x) => x.id === stage).label}` : statusLine(h, fmtAgo);

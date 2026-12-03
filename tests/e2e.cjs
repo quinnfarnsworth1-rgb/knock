@@ -839,6 +839,14 @@ function watchErrors(p) {
     await K(() => window.__knock.goNext());
     check('Next takes you down the new street', /E Sunflower Dr/.test(await text('#house-address')));
     await shot('address-list-street');
+    const lot = await K(() => window.__knock.R.current);
+    await page.click('#house-address');
+    await sheetButton('Not a house (empty lot)');
+    check('"Not a house" takes an empty lot off the map', !(await K((id) => window.__knock.S.houses.has(id), lot)) && (await K((id) => window.__knock.S.ui.gone.includes(id), lot)));
+    await K(async () => { const k = window.__knock; k.S.ui.loaded = []; await k.loadAround(k.R.pos); });
+    check('...and reloading the area doesn\'t bring it back', !(await K((id) => window.__knock.S.houses.has(id), lot)) && (await K(() => window.__knock.S.houses.size)) === 51);
+    await K(() => window.__knock.goNext());
+    check('...and Next moves on to a real house', (await K(() => window.__knock.R.current)) !== lot && !!(await K(() => window.__knock.R.current)));
     await ctx.close();
 
     // The map is slow: houses from the address list show at once, the map's merge in later, no doubles.
