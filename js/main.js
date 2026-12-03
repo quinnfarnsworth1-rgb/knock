@@ -14,7 +14,7 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -56,6 +56,7 @@ async function init() {
   // Areas loaded before the city/county address lists were added load once more, to pick up
   // the houses the map was missing. Knocks are kept (houses merge by id and by address).
   if ((S.ui.housesVer || 1) < 2) { S.ui.loaded = []; S.ui.housesVer = 2; saveUi(); }
+  migrateSettings();
   if (!window.__knockNoTiles && S.ui.basemap === 'satellite') setBasemap('satellite', false);
   checkRun();
   setInterval(checkRun, 10000);
@@ -409,6 +410,7 @@ function startGPS() {
 
 function setPos(lat, lng, acc = 10) {
   R.pos = { lat, lng, acc, t: Date.now() };
+  recordTrail(lat, lng, acc);
   R.gpsError = null;
   if (R.firstFix) {
     R.firstFix = false;
@@ -528,6 +530,7 @@ function renderBar() {
   const outcomes = $('#outcomes'), drop = $('#drop-pin'), start = $('#start-zone'), next = $('#next');
 
   renderCityWarn();
+  renderTrip();
   const empty = !S.zones.size && !S.houses.size;
   $('#house-bar').classList.toggle('is-empty', empty);
   renderQuick();
@@ -654,6 +657,7 @@ function renderRunPill() {
   const run = activeRun();
   document.body.classList.toggle('has-run', !!run);
   renderQuick();
+  renderTrip();
   if (!run) { pill.classList.add('hidden'); return; }
   const left = Math.ceil((new Date(run.endsAt).getTime() - Date.now()) / 60000);
   const c = runCounts(run);
@@ -707,20 +711,80 @@ function nextCandidate() {
     }
     return best ? { h: best, mode: 'revisit', d: bd } : null;
   }
-  let pool = [];
-  for (const h of S.houses.values()) if (!isKnocked(h) && h.id !== cur && inCity(h)) pool.push(h);
-  let mode = 'zone';
-  const zid = S.ui.zoneId;
-  if (zid && S.zones.has(zid)) {
-    const inZone = pool.filter((h) => h.zoneId === zid);
-    if (inZone.length) pool = inZone; else mode = 'outside';
-  }
+  const { pool, mode } = nextPool(new Set([cur]));
   if (!pool.length) return null;
   // Always the closest unknocked house, so you sweep a street and roll on to the next street or
   // neighbourhood. A new homeowner only gets priority when it's practically next door.
   let best = null, bd = Infinity;
   for (const h of pool) { const d = dist(ref, h) - (isNewOwner(h, now) ? 10 : 0); if (d < bd) { bd = d; best = h; } }
   return { h: best, mode, d: dist(ref, best) };
+}
+
+/** The houses Next chooses from: not knocked, inside the city, in the picked zone while it has any. */
+function nextPool(skip = new Set()) {
+  let pool = [];
+  for (const h of S.houses.values()) if (!isKnocked(h) && !skip.has(h.id) && inCity(h)) pool.push(h);
+  let mode = 'zone';
+  const zid = S.ui.zoneId;
+  if (zid && S.zones.has(zid)) {
+    const inZone = pool.filter((h) => h.zoneId === zid);
+    if (inZone.length) pool = inZone; else mode = 'outside';
+  }
+  return { pool, mode };
+}
+
+// ---- The trip: a line on the map to the next house and the few after it, plus where you've walked ----
+const TRIP_STOPS = 5;
+
+/** The house you're heading to, then the next few in the order Next will take them. */
+function tripAhead() {
+  const cur = currentHouse();
+  const c = !(cur && !isKnocked(cur)) && nextCandidate();
+  const target = cur && !isKnocked(cur) ? cur : c && c.h;
+  if (!target) return [];
+  const f = FILTERS.find((x) => x.id === S.ui.filter);
+  if (f && f.revisit) return [target];
+  const { pool } = nextPool(new Set([target.id, R.current]));
+  const out = [target];
+  let at = target;
+  for (let i = 0; i < TRIP_STOPS && pool.length; i++) {
+    let bi = -1, bd = Infinity;
+    for (let j = 0; j < pool.length; j++) { const d = dist(at, pool[j]); if (d < bd) { bd = d; bi = j; } }
+    if (bd > 400) break; // the rest is another neighbourhood: Next will get there
+    at = pool[bi];
+    out.push(at);
+    pool.splice(bi, 1);
+  }
+  return out;
+}
+
+const TRIP_COLOR = '#14213d', TRAIL_COLOR = '#1971c2';
+function renderTrip() {
+  const lay = R.layers.route;
+  if (!lay) return;
+  lay.clearLayers();
+  if (R.drawing) return;
+  const run = activeRun();
+  if (run && run.trail && run.trail.length > 1) {
+    L.polyline(run.trail, { pane: 'route', color: TRAIL_COLOR, weight: 5, opacity: 0.35, lineCap: 'round', lineJoin: 'round', interactive: false, className: 'trail' }).addTo(lay);
+  }
+  const trip = tripAhead();
+  if (!trip.length) return;
+  const ll = (h) => [h.lat, h.lng];
+  if (trip.length > 1) L.polyline(trip.map(ll), { pane: 'route', color: TRIP_COLOR, weight: 3, opacity: 0.5, dashArray: '1 9', lineCap: 'round', lineJoin: 'round', interactive: false, className: 'trip-ahead' }).addTo(lay);
+  if (R.pos && dist(R.pos, trip[0]) > 6) L.polyline([[R.pos.lat, R.pos.lng], ll(trip[0])], { pane: 'route', color: TRIP_COLOR, weight: 5, opacity: 0.85, lineCap: 'round', interactive: false, className: 'trip-next' }).addTo(lay);
+}
+
+/** During a run, keep the path walked (a point every 8 m) so it shows on the map. */
+function recordTrail(lat, lng, acc) {
+  const run = activeRun();
+  if (!run || acc > 35) return;
+  const t = run.trail || (run.trail = []);
+  const last = t[t.length - 1];
+  if (last && dist({ lat: last[0], lng: last[1] }, { lat, lng }) < 8) return;
+  t.push([round6(lat), round6(lng)]);
+  if (t.length > 3000) t.splice(0, t.length - 3000);
+  if (Date.now() - (R.trailSavedAt || 0) > 15000) { R.trailSavedAt = Date.now(); saveUi(); }
 }
 
 function renderNext() {
@@ -748,9 +812,16 @@ async function goNext() {
     return;
   }
   lockTo(c.h.id);
-  R.map.panTo([c.h.lat, c.h.lng]);
-  if (c.mode === 'outside') toast('This area is done. On to the closest street that isn\'t.');
+  // Keep you and the next house both on screen; the line on the map shows the way.
+  const to = [c.h.lat, c.h.lng];
+  if (R.pos) {
+    const b = L.latLngBounds([[R.pos.lat, R.pos.lng], to]);
+    if (!R.map.getBounds().pad(-0.15).contains(b)) R.map.fitBounds(b, { padding: [70, 70], maxZoom: 18, animate: true });
+  } else R.map.panTo(to);
+  if (window.__knockWalk) window.__knockWalk(c.h); // practice mode walks you there
   if (S.settings.directions) openDirections(c.h);
+  else if (c.mode === 'outside') toast('This area is done. On to the closest street that isn\'t.');
+  else if (R.pos && c.d > 400) toast(`That's ${fmtDist(c.d)} away. For driving directions, tap the address, then Directions.`, { ms: 6000 });
 }
 
 function openDirections(h) {
@@ -1210,6 +1281,14 @@ async function notAHouse(h) {
   });
 }
 
+/** Next used to open Google Maps every time; now the way shows on the app's own map. Once per phone. */
+function migrateSettings() {
+  if (S.settings.routeInApp) return;
+  S.settings.directions = false;
+  S.settings.routeInApp = true;
+  saveSettings();
+}
+
 /** Store houses fresh from the map, keeping the rep's work on ones already here. */
 async function mergeLoaded(fresh) {
   const out = [];
@@ -1470,6 +1549,7 @@ function openHouse(h) {
 
   parts.push(el('div', { class: 'actions' },
     el('button', { class: 'btn ghost', type: 'button', text: 'Show on map', onclick: () => { closeSheet(); switchTab('knock'); lockTo(h.id); stopFollow(); R.map.setView([h.lat, h.lng], 18); } }),
+    el('button', { class: 'btn ghost', type: 'button', text: 'Directions (Google Maps)', onclick: () => openDirections(h) }),
     h.source === 'pin' ? el('button', { class: 'btn danger', type: 'button', text: 'Delete this pin', onclick: async () => {
       if (!(await confirmSheet('Delete this pin?', 'Its knocks go too.', 'Delete pin'))) return;
       await removeHouse(h.id); if (R.lock && R.lock.id === h.id) R.lock = null; updateCurrent(); refreshHouseViews();
@@ -1718,7 +1798,7 @@ function openSettings() {
     el('div', { class: 'section' }, el('h4', { text: 'Scott' }), ...text('Name', 'scottName'), ...text('Mobile', 'scottPhone', 'tel'), ...text('Email', 'scottEmail', 'email')),
     el('div', { class: 'section' }, el('h4', { text: 'Knocking' }),
       el('label', { text: 'City you knock in' }), cityRow(),
-      check('Next opens directions in Google Maps', 'directions'),
+      check('Next also opens Google Maps (walking directions)', 'directions'),
       ...text('Try no-answers again after (days)', 'yellowDays', 'number'), ...text('Try old nos again after (days)', 'redDays', 'number')),
     el('div', { class: 'section' }, el('h4', { text: 'Voice keywords' }),
       el('p', { class: 'note', text: 'Say these on their own. Knock never speaks out loud and keeps no audio, only the words it heard.' }),
@@ -2011,7 +2091,7 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, tripAhead, migrateSettings, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };

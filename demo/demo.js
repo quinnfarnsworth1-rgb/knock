@@ -126,7 +126,7 @@ async function seed() {
   for (const h of houses) delete h.meta;
 
   await K.api.putHouses(houses);
-  Object.assign(S.settings, { repName: '', repPhone: '208-555-0142', scottName: 'Scott', scottPhone: '208-555-0177', scottEmail: 'scott@example.com', directions: true, handsFree: false });
+  Object.assign(S.settings, { repName: '', repPhone: '208-555-0142', scottName: 'Scott', scottPhone: '208-555-0177', scottEmail: 'scott@example.com', directions: false, routeInApp: true, handsFree: false });
   await K.api.saveSettings();
   Object.assign(S.ui, { zoneId: zones[0].id, filter: 'all', route: null, statsRange: 'all' });
   await K.api.saveUi();
@@ -200,15 +200,14 @@ function startWalking() {
 // Links the preview can't open: Maps, texts, email, calendar
 // ------------------------------------------------------------------
 function interceptLinks() {
+  // Next: walk the pretend rep along the line to the next house.
+  window.__knockWalk = (target) => {
+    const d = D.pos ? dist({ lat: D.pos.coords.latitude, lng: D.pos.coords.longitude }, target) : 0;
+    walkToHouse(target, Math.min(2400, 500 + d * 12));
+  };
   window.__knockExternal = (url) => {
     if (url.startsWith('https://www.google.com/maps/dir/')) {
-      const m = url.match(/destination=([-\d.]+),([-\d.]+)/);
-      const target = m && [...S.houses.values()].find((h) => Math.abs(h.lat - +m[1]) < 1e-7 && Math.abs(h.lng - +m[2]) < 1e-7);
-      if (target) {
-        const d = D.pos ? dist({ lat: D.pos.coords.latitude, lng: D.pos.coords.longitude }, target) : 0;
-        walkToHouse(target, Math.min(2400, 500 + d * 12));
-      }
-      toast(PRACTICE ? 'Walking there. When you knock for real, Google Maps opens with directions.' : 'Walking there. On your phone, Google Maps opens with walking directions.', { ms: 3500 });
+      toast(PRACTICE ? 'When you knock for real, Google Maps opens with directions.' : 'On your phone, Google Maps opens with walking directions.', { ms: 3500 });
       return true;
     }
     if (url.startsWith('https://calendar.google.com/')) {

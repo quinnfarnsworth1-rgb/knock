@@ -53,7 +53,7 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    | Yes | green | wants a quote |
 
    A no-soliciting sign? Tap the small **No soliciting** button next to the address: the house goes red with that reason. Every tap can be undone from the message that appears at the top.
-6. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
+6. Tap **Next**. It picks the nearest house you haven't knocked (new homeowners ★ first) and stays in the app: a solid line on the map goes from you to that house, and a dotted line shows the next few houses after it. During a run, a light-blue line shows where you've walked. Need Google Maps (say, to drive to the next neighborhood)? Tap the address, then **Directions (Google Maps)**, or turn on "Next also opens Google Maps" in Settings.
 
 Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
 
@@ -136,7 +136,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 Tests:
 ```
 npm test            # 27 logic tests (Node 18+)
-npm run e2e         # 184 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm run e2e         # 191 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)
