@@ -14,6 +14,10 @@ The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in 
 `node demo/build.mjs` also writes `demo/knock-demo.html` and `demo/files.json`: the same demo built for the Claude artifact viewer, using a content-hashed folder per build. That viewer refuses older Safari versions ("This browser isn't supported"). When that happens, use Chrome or `npm run demo`.
 Run both test suites after every change. Add an e2e check for every new behaviour.
 
+## Working with the owner
+- Do nearly everything yourself. When the owner has to do something (an account, an approval), send a direct link that lands on the exact button to press. Don't send instructions to go find things.
+- Keep messages short and plain. The owner often reads on an iPhone.
+
 ## Decisions the owner has made (keep them)
 - **Three colours only:** no answer = yellow `#f0b400`, no = red `#e03131`, yes = green `#2b8a3e`. Return appointments and follow-ups were removed on purpose ("we can add it later"). "Come back later" from voice counts as no answer.
 - **No-soliciting sign** turns the house red: outcome `no`, reason `No soliciting sign`. There's no separate flag.
