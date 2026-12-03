@@ -19,16 +19,16 @@
     var b = document.createElement('b'); b.textContent = 'The demo didn\'t start';
     var p = document.createElement('div'); p.textContent = 'Please screenshot this and send it to Claude.';
     var pre = document.createElement('pre');
-    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild be61c5b42ab';
+    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild bc54b72ab24';
     var again = document.createElement('button'); again.textContent = 'Try again'; again.onclick = function () { location.reload(); };
     box.append(b, p, pre, again);
     document.body.append(box);
   }, 12000);
 })();
 </script>
-<link rel="stylesheet" href="be61c5b42ab/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="be61c5b42ab/styles.css">
-<link rel="stylesheet" href="be61c5b42ab/demo/demo.css">
+<link rel="stylesheet" href="bc54b72ab24/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="bc54b72ab24/styles.css">
+<link rel="stylesheet" href="bc54b72ab24/demo/demo.css">
 <div id="app">
   <main class="views">
     <!-- 1. Knock: the only screen used at the door -->
@@ -53,6 +53,7 @@
         <button id="run-pill" class="run-pill hidden" type="button" aria-label="Current run"></button>
         <button id="filter-chip" class="filter-chip hidden" type="button"></button>
         <p id="zoom-hint" class="zoom-hint hidden">Zoom in to see houses</p>
+        <p id="city-warn" class="city-warn hidden" role="status"></p>
         <button id="basemap" class="round basemap" type="button" aria-label="Show satellite photos" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3 8.2l9 4.7 9-4.7-9-4.7z" stroke-width="2" stroke-linejoin="round" fill="none"/><path d="m3 12.2 9 4.7 9-4.7M3 16.1l9 4.7 9-4.7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         </button>
@@ -149,7 +150,7 @@
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <input id="file-input" type="file" class="hidden">
 
-<script src="be61c5b42ab/demo/setup.js"></script>
-<script src="be61c5b42ab/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="be61c5b42ab/js/main.js"></script>
-<script type="module" src="be61c5b42ab/demo/demo.js"></script>
+<script src="bc54b72ab24/demo/setup.js"></script>
+<script src="bc54b72ab24/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="bc54b72ab24/js/main.js"></script>
+<script type="module" src="bc54b72ab24/demo/demo.js"></script>

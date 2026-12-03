@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   yellowDays: 14,
   redDays: 180,
   lastBackup: null,
+  anyCity: false, // the rep chose to knock without city limits
 };
 
 export const S = {
@@ -25,6 +26,7 @@ export const S = {
   zones: new Map(),
   settings: { ...DEFAULT_SETTINGS },
   ui: { zoneId: null, filter: 'all', route: null, statsRange: '30' },
+  city: null, // the city the rep may knock in: { id, name, county, bbox, polys }, or null for anywhere
   storageOk: true,
 };
 
@@ -63,12 +65,14 @@ export async function openDB() {
 }
 
 export async function loadAll() {
-  const [houses, zones, settings, ui] = await Promise.all([
+  const [houses, zones, settings, ui, city] = await Promise.all([
     req(db.transaction('houses').objectStore('houses').getAll()),
     req(db.transaction('zones').objectStore('zones').getAll()),
     req(db.transaction('meta').objectStore('meta').get('settings')),
     req(db.transaction('meta').objectStore('meta').get('ui')),
+    req(db.transaction('meta').objectStore('meta').get('city')),
   ]);
+  S.city = city || null;
   S.houses.clear(); grid.clear(); S.zones.clear();
   const upgraded = [];
   for (const h of houses) { if (normalizeHouse(h)) upgraded.push(h); S.houses.set(h.id, h); grid.add(h); }
@@ -128,6 +132,7 @@ export function removeZone(id) {
 }
 
 export function saveSettings() { return write('meta', (os) => os.put(plain(S.settings), 'settings')); }
+export function saveCity() { return write('meta', (os) => (S.city ? os.put(plain(S.city), 'city') : os.delete('city'))); }
 export function saveUi() { writeUiMirror(); return write('meta', (os) => os.put(plain(S.ui), 'ui')); }
 
 /** The zone a point falls in (oldest zone wins where zones overlap). */
@@ -155,6 +160,7 @@ export function assignZones(houses = S.houses.values()) {
 export async function wipeAll() {
   S.houses.clear(); S.zones.clear(); grid.clear();
   S.settings = { ...DEFAULT_SETTINGS };
+  S.city = null;
   S.ui = { zoneId: null, filter: 'all', route: null, statsRange: '30' };
   try { localStorage.removeItem(UI_KEY); } catch { /* storage blocked */ }
   if (!db) return;
@@ -170,6 +176,7 @@ export function exportData() {
     exportedAt: new Date().toISOString(),
     settings: S.settings,
     ui: S.ui,
+    city: S.city,
     zones: [...S.zones.values()],
     houses: [...S.houses.values()],
   };
@@ -181,11 +188,13 @@ export async function importData(data) {
   for (const h of data.houses) normalizeHouse(h);
   S.settings = { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
   S.ui = { ...S.ui, ...(data.ui || {}) };
+  S.city = data.city || null;
   for (const z of data.zones) S.zones.set(z.id, z);
   await write('zones', (os) => { for (const z of data.zones) os.put(z); });
   await putHouses(data.houses);
   await saveSettings();
   await saveUi();
+  await saveCity();
 }
 
 export async function requestPersistence() {

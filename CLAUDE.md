@@ -6,8 +6,8 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 ```
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
-npm test           # 21 logic tests
-npm run e2e        # 133 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm test           # 23 logic tests
+npm run e2e        # 148 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -26,6 +26,7 @@ Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages le
 - **No-soliciting sign** turns the house red: outcome `no`, reason `No soliciting sign`. There's no separate flag.
 - **Map:** every house gets its own patch of land (Voronoi cell inside the zone). It's green until knocked and red once knocked (whatever the answer), so the red spreads as the rep works. The dot shows the outcome colour. Keep the dots tidy.
 - **Next** goes to the closest unknocked house and works street by street. When a zone is done it moves to the closest next zone. It must never jump to a random house. New owners (★) get only a 10 m bonus.
+- **City limits:** the owner may only knock inside one city (Nampa). The first step is "Pick your city"; outside the limits the map is shaded, houses don't load, Next never goes there, white to-knock dots aren't drawn, and a red "Outside <city> city limits" pill shows. County pockets (holes) count as outside. "Knock anywhere" turns it off (`settings.anyCity`).
 - **Runs** are timed (30 min to 3 h), not a door count. When time is up the rep chooses Keep going (+30 min) or Finish.
 - **Stats:** keep them simple and calm, with circle charts. The order is:
   1. a doughnut of doors (no answer / no / yes)
@@ -45,6 +46,9 @@ The street map is OpenStreetMap. Satellite (the `#basemap` button) is free US go
 - Zoom 16 and in: USDA NAIP aerial photos (about 1 ft per pixel) from the USGS `USGSNAIPPlus` ImageServer. `NaipLayer` in `js/main.js` asks `exportImage` for each tile by its Web Mercator bbox, at 512 px on retina screens. `maxNativeZoom: 18` plus bilinear resampling keeps zoom 19–20 smooth instead of blocky. Tiles take about 0.5–3 s each.
 
 Google satellite needs a billing account, and Esri imagery needs an account for business use, so neither is used. Satellite tiles aren't cached offline.
+
+## City limits data
+`data/cities/*.json` (one file per city plus `index.json`) comes from the Idaho Transportation Department's statewide City Areas layer (`gisp.itd.idaho.gov/.../Reference/CityArea/FeatureServer/0`, updated 2026-03-19; it matched the Census TIGER boundaries but has newer annexations). Rebuild with `tools/build-cities.mjs` (the curl command is at the top of that file). Rings are `[lat, lng]`, simplified to 1 m. The chosen city is saved in IndexedDB (`meta/city`) and in backups, so it works offline; only `index.json` is in the offline cache. `areaShape()` in `js/geo.js` does the inside test (holes count as outside); `inCity()` in `js/main.js` caches it per house.
 
 ## Practice mode
 The real app has a practice mode: Settings → "Practise on a pretend neighbourhood". It sets `localStorage['knock-practice'] = '1'` and reloads. `index.html` always loads `demo/setup.js` (with `data-practice`) and `demo/demo.js`, but both stay inert unless that flag is set. When it is set, they fake GPS, the mic and the house service, walk the rep on Next, and intercept Maps, texts and email.

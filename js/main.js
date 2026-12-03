@@ -1,8 +1,8 @@
 // Knock: one-tap (or zero-tap) door logging for one rep. Phases 1-5.
 import { $, el, uid, fmtAgo, fmtMoney, fmtPct, fmtDist, plural, b64urlEncode, b64urlDecode, csvCell, smsLink, mailLink } from './util.js';
-import { dist, inRing, bboxOf, areaM2, round6, lotCells } from './geo.js';
+import { dist, inRing, bboxOf, areaM2, round6, lotCells, areaShape } from './geo.js';
 import { OUTCOMES, REASONS, NO_SOLICITING, FILTERS, isKnocked, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, restore, statusLine, leadStage } from './model.js';
-import { S, grid, openDB, loadAll, putHouse, putHouses, removeHouse, putZone, removeZone, saveSettings, saveUi, zoneAt, assignZones, wipeAll, exportData, importData, requestPersistence } from './store.js';
+import { S, grid, openDB, loadAll, putHouse, putHouses, removeHouse, putZone, removeZone, saveSettings, saveUi, saveCity, zoneAt, assignZones, wipeAll, exportData, importData, requestPersistence } from './store.js';
 import { overpassQuery, fetchOverpass, housesFromOverpass, mergeFresh } from './osm.js';
 import { guessMapping, sampleValues, collectKeys, toFeatures, featuresToHouses, mergeImported } from './importer.js';
 import { analyzeTranscript, isCommand, learnPitch } from './analyze.js';
@@ -11,7 +11,7 @@ import { computeStats, RANGES, rangeStart } from './stats.js';
 import { barList, donut, ring, hourBars } from './charts.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
@@ -55,6 +55,7 @@ async function init() {
   setInterval(checkRun, 10000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRun(); });
   refreshPitch();
+  renderCity();
   renderAll();
   fitInitial();
   startGPS();
@@ -87,7 +88,9 @@ function fitInitial() {
     const ring = [...S.houses.values()].slice(0, 5000).map((h) => [h.lat, h.lng]);
     const b = bboxOf(ring);
     R.map.fitBounds([[b.s, b.w], [b.n, b.e]], { padding: [20, 20], maxZoom: 17, animate: false });
+    return;
   }
+  if (S.city) R.map.fitBounds([[S.city.bbox.s, S.city.bbox.w], [S.city.bbox.n, S.city.bbox.e]], { padding: [10, 10], animate: false });
 }
 
 // ====================================================================
@@ -141,11 +144,12 @@ function initMap() {
   R.map = map;
   if (!window.__knockNoTiles) setBasemap('street', false); // the saved choice is applied once data has loaded
   else if ($('#basemap')) $('#basemap').classList.add('hidden'); // the demo and practice draw their own streets
-  for (const [name, z] of [['zones', 390], ['route', 405], ['houses', 410], ['badges', 615], ['me', 620]]) map.createPane(name).style.zIndex = z;
-  for (const p of ['zones', 'route', 'badges', 'me']) map.getPane(p).style.pointerEvents = 'none';
+  for (const [name, z] of [['zones', 390], ['city', 395], ['route', 405], ['houses', 410], ['badges', 615], ['me', 620]]) map.createPane(name).style.zIndex = z;
+  for (const p of ['city', 'zones', 'route', 'badges', 'me']) map.getPane(p).style.pointerEvents = 'none';
   R.renderer = L.canvas({ pane: 'houses', tolerance: 12, padding: 0.4 });
   R.lotRenderer = L.canvas({ pane: 'zones', padding: 0.4 });
-  for (const k of ['zones', 'route', 'houses', 'badges', 'current', 'me', 'draw']) R.layers[k] = L.layerGroup().addTo(map);
+  R.cityRenderer = L.canvas({ pane: 'city', padding: 0.4 });
+  for (const k of ['city', 'zones', 'route', 'houses', 'badges', 'current', 'me', 'draw']) R.layers[k] = L.layerGroup().addTo(map);
   map.on('moveend', scheduleHouses);
   map.on('dragstart', stopFollow);
   map.on('click', onMapClick);
@@ -201,6 +205,102 @@ function renderZones() {
   }
 }
 
+// ---- City limits. The rep may only knock inside one city: outside it the map is shaded,
+// houses don't load, and Next never goes there.
+let cityMemo = { city: undefined, shape: null, at: new Map() };
+function cityShape() {
+  if (cityMemo.city !== S.city) cityMemo = { city: S.city, shape: S.city ? areaShape(S.city.polys) : null, at: new Map() };
+  return cityMemo.shape;
+}
+/** Inside the chosen city's limits? Always true when no city is set. */
+function inCity(p) {
+  const shape = cityShape();
+  if (!shape || !p) return true;
+  if (!p.id) return shape.contains(p.lat, p.lng);
+  const m = cityMemo.at.get(p.id);
+  if (m && m[0] === p.lat && m[1] === p.lng) return m[2];
+  const v = shape.contains(p.lat, p.lng);
+  cityMemo.at.set(p.id, [p.lat, p.lng, v]);
+  return v;
+}
+const needCity = () => !S.city && !S.settings.anyCity && !window.__knockDemo;
+
+function renderCity() {
+  const lay = R.layers.city;
+  lay.clearLayers();
+  const c = S.city;
+  if (!c) return;
+  const b = c.bbox, pad = 0.6;
+  const frame = [[b.s - pad, b.w - pad], [b.s - pad, b.e + pad], [b.n + pad, b.e + pad], [b.n + pad, b.w - pad]];
+  // One shape filled even-odd: everything around the city, plus the county pockets inside it.
+  L.polygon([frame, ...c.polys.flat()], { renderer: R.cityRenderer, interactive: false, stroke: false, fillColor: '#111827', fillOpacity: 0.3, fillRule: 'evenodd' }).addTo(lay);
+  for (const poly of c.polys) L.polygon(poly, { renderer: R.cityRenderer, interactive: false, fill: false, color: '#6741d9', weight: 3, opacity: 0.9, dashArray: '9 6' }).addTo(lay);
+}
+
+function renderCityWarn() {
+  const w = $('#city-warn');
+  const h = currentHouse();
+  const out = !!S.city && !R.drawing && (h ? !inCity(h) : !!R.pos && !inCity(R.pos));
+  w.classList.toggle('hidden', !out);
+  if (out) w.textContent = `Outside ${S.city.name} city limits`;
+}
+
+async function openCityPicker() {
+  let list;
+  try {
+    const res = await fetch('data/cities/index.json');
+    if (!res.ok) throw new Error('City list ' + res.status);
+    list = await res.json();
+  } catch (e) {
+    console.warn(e);
+    toast('Couldn\'t load the list of cities. Try again with signal.');
+    return;
+  }
+  const row = (c) => el('button', {
+    class: 'option', type: 'button', role: 'menuitemradio', 'aria-checked': String(!!S.city && S.city.id === c.id), onclick: () => pickCity(c),
+  }, el('span', { class: 'grow' }, c.name, el('small', { text: `${c.county} County` })));
+  const when = list[0] && list[0].updated ? new Date(list[0].updated + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
+  openSheet('Pick your city', 'You\'ll see its city limits on the map. Only houses inside them load, and Next never takes you outside them.',
+    el('div', { class: 'option-list', role: 'menu' }, list.map(row)),
+    el('div', { class: 'actions' }, el('button', { class: 'btn ghost', type: 'button', text: 'Knock anywhere (no city limits)', onclick: () => setCity(null) })),
+    el('p', { class: 'note', text: `City limits from the Idaho Transportation Department${when ? ', ' + when : ''}. A street annexed since then may be missing, so check with the city if a house is right on the line.` }));
+}
+
+async function pickCity(c) {
+  try {
+    const res = await fetch(`data/cities/${c.id}.json`);
+    if (!res.ok) throw new Error('City ' + res.status);
+    await setCity(await res.json());
+  } catch (e) {
+    console.warn(e);
+    toast('Couldn\'t load that city. Try again with signal.');
+  }
+}
+
+async function setCity(city) {
+  closeSheet();
+  S.city = city;
+  S.settings.anyCity = !city;
+  await Promise.all([saveCity(), saveSettings()]);
+  renderCity();
+  renderAll();
+  if (!city) { toast('No city limits. Next can go anywhere.'); return; }
+  if (!S.zones.size) { stopFollow(); R.map.fitBounds([[city.bbox.s, city.bbox.w], [city.bbox.n, city.bbox.e]], { padding: [10, 10] }); }
+  let outside = 0;
+  for (const h of S.houses.values()) if (!isKnocked(h) && !inCity(h)) outside++;
+  const skip = outside ? ` ${plural(outside, 'house', 'houses')} already on the map outside them ${outside === 1 ? 'is' : 'are'} skipped.` : '';
+  toast(`${city.name} city limits are on (the dashed line). Next stays inside them.${skip}`, { ms: 7000 });
+}
+
+/** The city row in the Zones sheet and Settings. */
+function cityRow() {
+  return el('div', { class: 'zone-row city-row' },
+    el('button', { class: 'zname', type: 'button', onclick: openCityPicker },
+      el('strong', { text: S.city ? S.city.name : 'Anywhere' }),
+      el('span', { text: S.city ? 'Only houses inside the city limits' : 'No city limits set' })),
+    el('button', { class: 'btn ghost small', type: 'button', text: 'Change', onclick: openCityPicker }));
+}
+
 function renderHouses() {
   const map = R.map, lay = R.layers.houses, badges = R.layers.badges;
   lay.clearLayers(); badges.clearLayers();
@@ -216,8 +316,8 @@ function renderHouses() {
     const tap = () => onHouseTap(h);
     if (h.outcome) {
       L.circleMarker([h.lat, h.lng], { renderer: R.renderer, radius: big, color: '#ffffff', weight: 2, fillColor: OUTCOMES[h.outcome].color, fillOpacity: 1 }).on('click', tap).addTo(lay);
-    } else if (z >= HOUSE_DOT_ZOOM || R.current === h.id) {
-      // A house not knocked yet: a small white dot, only when zoomed in close.
+    } else if ((z >= HOUSE_DOT_ZOOM && inCity(h)) || R.current === h.id) {
+      // A house not knocked yet: a small white dot, only when zoomed in close (and none outside the city).
       L.circleMarker([h.lat, h.lng], { renderer: R.renderer, radius: Math.max(3, big - 3), color: '#374151', opacity: 0.6, weight: 1.5, fillColor: '#ffffff', fillOpacity: 1 }).on('click', tap).addTo(lay);
     }
     if (z >= 16 && isNewOwner(h, now) && !isKnocked(h)) {
@@ -418,9 +518,12 @@ function renderBar() {
   const addr = $('#house-address'), sub = $('#house-sub'), nos = $('#nosolicit');
   const outcomes = $('#outcomes'), drop = $('#drop-pin'), start = $('#start-zone'), next = $('#next');
 
+  renderCityWarn();
   if (!S.zones.size && !S.houses.size) {
-    addr.textContent = 'Start by drawing a zone';
-    sub.textContent = 'Outline the streets you will knock. Houses load from the map.';
+    const pick = needCity();
+    addr.textContent = pick ? 'Start by picking your city' : 'Start by drawing a zone';
+    sub.textContent = pick ? 'You\'ll see its city limits, and only houses inside them load.' : `Outline the streets you will knock${S.city ? ' in ' + S.city.name : ''}. Houses load from the map.`;
+    start.querySelector('.next-label').textContent = pick ? 'Pick your city' : 'Draw a zone';
     for (const x of [outcomes, drop, next, nos]) x.classList.add('hidden');
     start.classList.remove('hidden');
     $('#practice-start').classList.toggle('hidden', !!window.__knockDemo);
@@ -553,13 +656,13 @@ function nextCandidate() {
   if (f && f.revisit) {
     let best = null, bd = Infinity;
     for (const h of S.houses.values()) {
-      if (h.id === cur || !passesFilter(h, f.id, S.settings, now)) continue;
+      if (h.id === cur || !passesFilter(h, f.id, S.settings, now) || !inCity(h)) continue;
       const d = dist(ref, h); if (d < bd) { bd = d; best = h; }
     }
     return best ? { h: best, mode: 'revisit', d: bd } : null;
   }
   let pool = [];
-  for (const h of S.houses.values()) if (!isKnocked(h) && h.id !== cur) pool.push(h);
+  for (const h of S.houses.values()) if (!isKnocked(h) && h.id !== cur && inCity(h)) pool.push(h);
   let mode = 'zone';
   const zid = S.ui.zoneId;
   if (zid && S.zones.has(zid)) {
@@ -814,7 +917,7 @@ function renderMic() {
 function renderZoneChip() {
   const chip = $('#zone-chip');
   const z = S.ui.zoneId && S.zones.get(S.ui.zoneId);
-  if (!z) { chip.replaceChildren(el('strong', { text: S.zones.size ? 'Zones' : '+ Draw a zone' })); return; }
+  if (!z) { chip.replaceChildren(el('strong', { text: S.zones.size ? 'Zones' : needCity() ? 'Pick your city' : '+ Draw a zone' })); return; }
   const c = zoneCounts().get(z.id) || { total: 0, knocked: 0 };
   const pct = c.total ? Math.round((c.knocked / c.total) * 100) : 0;
   chip.replaceChildren(
@@ -859,7 +962,7 @@ function setFilter(id) {
 }
 
 function openZones() {
-  if (!S.zones.size) { startDraw(); return; }
+  if (!S.zones.size) { if (needCity()) openCityPicker(); else startDraw(); return; }
   const counts = zoneCounts();
   const run = activeRun();
   const rows = [...S.zones.values()].sort((a, b) => a.created.localeCompare(b.created)).map((z) => {
@@ -873,6 +976,7 @@ function openZones() {
   openSheet('Zones', run ? 'A run is going. Tap it to see how it\'s going or end it.' : 'Pick where to knock, or start a timed run.',
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', type: 'button', text: run ? 'See current run' : 'Start a run', onclick: () => (run ? openRunSheet(false) : openRunPicker()) })),
+    el('div', { class: 'section' }, el('h4', { text: 'City' }), cityRow()),
     el('div', { class: 'section' }, el('h4', { text: 'Your zones' }), ...rows),
     el('div', { class: 'actions' }, el('button', { class: 'btn ghost', type: 'button', text: '+ Draw a new zone', onclick: startDraw })));
 }
@@ -968,7 +1072,10 @@ async function loadZoneHouses(z) {
   toast(`Loading houses for ${z.name}…`, { ms: 90000 });
   try {
     const json = await fetchOverpass(overpassQuery(z.bbox));
-    const fresh = housesFromOverpass(json, z.ring);
+    const all = housesFromOverpass(json, z.ring);
+    const fresh = all.filter((f) => inCity(f));
+    const outside = all.length - fresh.length;
+    if (!fresh.length && outside) { toast(`This zone is outside ${S.city.name} city limits, so no houses were loaded.`, { ms: 7000 }); return; }
     const out = [];
     let noAddr = 0;
     for (const f of fresh) {
@@ -986,7 +1093,8 @@ async function loadZoneHouses(z) {
     await putHouses(out);
     refreshHouseViews();
     const extra = noAddr ? ` ${plural(noAddr, 'has', 'have')} no house number on the map yet; you'll see a "near" address instead.` : '';
-    toast(`${plural(out.length, 'house', 'houses')} loaded in ${z.name}.${extra}`, { ms: 7000 });
+    const left = outside ? ` ${plural(outside, 'house', 'houses')} outside ${S.city.name} city limits ${outside === 1 ? 'was' : 'were'} left out.` : '';
+    toast(`${plural(out.length, 'house', 'houses')} loaded in ${z.name}.${left}${extra}`, { ms: 7000 });
   } catch (e) {
     console.error(e);
     toast('Couldn\'t reach the map service. Open the zone menu and tap Reload houses later.', { ms: 7000 });
@@ -1356,6 +1464,7 @@ function openSettings() {
     el('div', { class: 'section first' }, el('h4', { text: 'You' }), ...text('Your name', 'repName'), ...text('Your mobile (for Scott\'s replies)', 'repPhone', 'tel')),
     el('div', { class: 'section' }, el('h4', { text: 'Scott' }), ...text('Name', 'scottName'), ...text('Mobile', 'scottPhone', 'tel'), ...text('Email', 'scottEmail', 'email')),
     el('div', { class: 'section' }, el('h4', { text: 'Knocking' }),
+      el('label', { text: 'City you knock in' }), cityRow(),
       check('Next opens directions in Google Maps', 'directions'),
       ...text('Try no-answers again after (days)', 'yellowDays', 'number'), ...text('Try old nos again after (days)', 'redDays', 'number')),
     el('div', { class: 'section' }, el('h4', { text: 'Voice keywords' }),
@@ -1612,7 +1721,7 @@ function bindUI() {
   }
   $('#next').addEventListener('click', goNext);
   $('#drop-pin').addEventListener('click', dropPin);
-  $('#start-zone').addEventListener('click', startDraw);
+  $('#start-zone').addEventListener('click', () => (needCity() ? openCityPicker() : startDraw()));
   $('#practice-start').addEventListener('click', () => openPractice());
   $('#practice-leave').addEventListener('click', () => leavePractice());
   $('#house-address').addEventListener('click', () => { const h = currentHouse(); if (h) openHouse(h); });
@@ -1645,7 +1754,7 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };

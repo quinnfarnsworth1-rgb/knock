@@ -112,6 +112,14 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
   position: absolute; z-index: 700; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0;
   background: rgba(17, 24, 39, .8); color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap;
 }
+.city-warn {
+  position: absolute; z-index: 790; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); margin: 0;
+  background: var(--red); color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; white-space: nowrap; box-shadow: var(--shadow-sm);
+}
+.city-warn::before { content: "⚠ "; }
+.run-pill:not(.hidden) ~ .city-warn, .filter-chip:not(.hidden) ~ .city-warn { top: calc(env(safe-area-inset-top) + 106px); }
+.run-pill:not(.hidden) ~ .filter-chip:not(.hidden) ~ .city-warn { top: calc(env(safe-area-inset-top) + 148px); }
+.city-row { border-top: 0; }
 .mic.on { color: #1971c2; }
 .mic.rec { color: var(--red); }
 .mic.err { color: var(--faint); }

@@ -1,7 +1,8 @@
 // Unit tests for the logic that does not need a browser.  Run: node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dist, inRing, centroid, areaM2, bboxOf, Grid, sunsetAt, lotCells } from '../js/geo.js';
+import { dist, inRing, centroid, areaM2, bboxOf, Grid, sunsetAt, lotCells, areaShape } from '../js/geo.js';
+import fs from 'fs';
 import { analyzeTranscript, parseAppt, isCommand, learnPitch, detectReason } from '../js/analyze.js';
 import { orderStops, planRoute, estimateMinPerDoor, sessions, pathLength } from '../js/routing.js';
 import { computeStats, rangeStart, forecast } from '../js/stats.js';
@@ -29,6 +30,37 @@ test('polygon helpers', () => {
   const area = areaM2(r);
   assert.ok(Math.abs(area - 111.32 * 80.6 * 1) < 200, area); // ~111 m x ~80.6 m
   assert.deepEqual(bboxOf(r), { s: 43.56, w: -116.59, n: 43.561, e: -116.589 });
+});
+
+test('city limits: inside, outside, and county pockets inside the city', () => {
+  const sq = (cx, cy, half) => square(cx, cy, half).map(([y, x]) => { const p = at(x, y); return [p.lat, p.lng]; });
+  // Main city with a county pocket, plus a separate piece across the road.
+  const shape = areaShape([[sq(0, 0, 500), sq(100, 100, 50)], [sq(1200, 0, 100)]]);
+  const has = (x, y) => { const p = at(x, y); return shape.contains(p.lat, p.lng); };
+  assert.ok(has(0, 0), 'middle of the city');
+  assert.ok(!has(100, 100), 'county pocket inside the city counts as outside');
+  assert.ok(has(200, 100), 'next to the pocket is inside');
+  assert.ok(!has(800, 0), 'between the pieces is outside');
+  assert.ok(has(1200, 0), 'the separate piece is inside');
+  assert.ok(!has(0, 700), 'outside the city');
+});
+
+test('the bundled city limits: Nampa and the rest of the valley', () => {
+  const dir = new URL('../data/cities/', import.meta.url);
+  const index = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8'));
+  for (const name of ['Nampa', 'Boise', 'Meridian', 'Caldwell', 'Eagle', 'Kuna', 'Star', 'Garden City', 'Middleton']) assert.ok(index.some((c) => c.name === name), name);
+  for (const c of index) assert.ok(fs.existsSync(new URL(c.id + '.json', dir)), c.id);
+  const nampa = JSON.parse(fs.readFileSync(new URL('nampa.json', dir), 'utf8'));
+  const shape = areaShape(nampa.polys);
+  assert.ok(shape.contains(43.5807, -116.5625), 'downtown Nampa');
+  assert.ok(!shape.contains(43.6178, -116.1997), 'the Capitol in Boise');
+  assert.ok(!shape.contains(43.6629, -116.6874), 'downtown Caldwell');
+  // The biggest county pocket inside Nampa counts as outside.
+  const holes = nampa.polys.flatMap((p) => p.slice(1)).sort((a, b) => areaM2(b) - areaM2(a));
+  assert.ok(holes.length > 50, 'Nampa has many county pockets');
+  const c = centroid(holes[0]);
+  assert.ok(inRing(c[0], c[1], holes[0]));
+  assert.ok(!shape.contains(c[0], c[1]), 'inside a county pocket');
 });
 
 test('grid finds nearest houses in order', () => {

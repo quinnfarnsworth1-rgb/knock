@@ -1,6 +1,6 @@
 // Offline support: the app itself is cached on first load, and map tiles you
 // have looked at are kept so the map still draws with no signal.
-const VERSION = 'knock-v7'; // keep in step with APP_VERSION in js/main.js
+const VERSION = 'knock-v8'; // keep in step with APP_VERSION in js/main.js
 const APP = [
   './', 'index.html', 'scott.html', 'styles.css', 'manifest.webmanifest',
   'js/main.js', 'js/util.js', 'js/geo.js', 'js/model.js', 'js/store.js', 'js/osm.js', 'js/importer.js',
@@ -8,6 +8,7 @@ const APP = [
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/shp.min.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'demo/setup.js', 'demo/demo.js', 'demo/world.js', 'demo/demo.css', // practice mode
+  'data/cities/index.json', // the city picker (the chosen city's limits are saved on the phone)
 ];
 const TILES = 'knock-tiles';
 const MAX_TILES = 4000;

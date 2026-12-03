@@ -35,9 +35,10 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
 
 ## First day
 
-1. Open **Settings** (gear icon). Enter your name, your mobile, and Scott's mobile and/or email.
-2. Tap **Draw a zone**, then tap the map around the streets you'll knock and tap **Save zone**. Houses load from OpenStreetMap. Each house gets its own patch of land: green until you knock it, red after, so the red spreads across the zone as you work.
-3. Walk up to a house. The bar shows its address. Tap one outcome:
+1. Tap **Pick your city** and choose the city you're allowed to knock in (for example Nampa). Its city limits show as a purple dashed line, and everything outside is shaded grey. Houses outside the line never load, **Next** never sends you there, and a red **Outside Nampa city limits** warning shows if you walk out. County pockets inside the city (shaded islands) count as outside. Change it any time in **Settings** or the zone menu.
+2. Open **Settings** (gear icon). Enter your name, your mobile, and Scott's mobile and/or email.
+3. Tap **Draw a zone**, then tap the map around the streets you'll knock and tap **Save zone**. Houses load from OpenStreetMap. Each house gets its own patch of land: green until you knock it, red after, so the red spreads across the zone as you work.
+4. Walk up to a house. The bar shows its address. Tap one outcome:
 
    | Button | Dot | Meaning |
    | --- | --- | --- |
@@ -46,11 +47,13 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    | Yes | green | wants a quote |
 
    A no-soliciting sign? Tap the small **No soliciting** button next to the address: the house goes red with that reason. Every tap can be undone from the message that appears at the top.
-4. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
+5. Tap **Next**. It picks the nearest house you haven't knocked in the zone (new homeowners ★ first) and opens walking directions in Google Maps. You can turn the directions off in Settings.
 
 Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
 
 **Satellite:** tap the stacked-squares button above the arrow (bottom right) to switch to aerial photos, and tap it again for the street map. The photos are free US government aerial photos (USGS and USDA), sharp enough to see driveways and garage doors when you zoom in: no account and no cost. They need signal, and the app remembers your choice.
+
+**City limits** come from the Idaho Transportation Department's city areas (updated March 2026) for 21 Treasure Valley cities. A street annexed after that may be missing, so if a house is right on the line, check with the city.
 
 ## Hands-free (Phase 2)
 
@@ -125,8 +128,8 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 
 Tests:
 ```
-npm test            # 21 logic tests (Node 18+)
-npm run e2e         # 133 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm test            # 23 logic tests (Node 18+)
+npm run e2e         # 148 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

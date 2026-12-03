@@ -149,9 +149,16 @@ function watchErrors(p) {
     await waitFor(() => window.__knock && window.__knock.R.map);
 
     // --- Phase 1: onboarding and drawing a zone
-    check('Onboarding asks for a zone first', (await text('#house-address')) === 'Start by drawing a zone');
+    check('Onboarding asks for your city first', (await text('#house-address')) === 'Start by picking your city');
     check('A brand-new app also offers to practise first', await page.locator('#practice-start').isVisible());
     await shot('01-onboarding');
+    await page.click('#start-zone');
+    await waitFor(() => document.querySelectorAll('#sheet .option').length > 10);
+    const cityNames = await page.locator('#sheet .option').allInnerTexts();
+    check('The city list has the Treasure Valley cities', ['Nampa', 'Caldwell', 'Meridian', 'Boise', 'Eagle', 'Kuna'].every((n) => cityNames.some((t) => t.startsWith(n))), cityNames.length + ' cities');
+    await shot('01b-city-picker');
+    await sheetButton('Knock anywhere (no city limits)');
+    check('Without a city, the app asks for a zone', (await text('#house-address')) === 'Start by drawing a zone');
     await page.click('#start-zone');
     check('Draw mode shows its bar', await page.locator('#draw-bar').isVisible());
     await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 16, { animate: false }), [at(125, 50).lat, at(125, 50).lng]);
@@ -627,6 +634,73 @@ function watchErrors(p) {
     await sleep(300);
     check('With no signal houses still draw on the map', await K(() => window.__knock.R.layers.houses.getLayers().length > 10));
     await ctx.setOffline(false);
+    await ctx.close();
+
+    // ================= City limits =================
+    // A pretend Nampa: W Elm St is inside, W Oak St (100 m north) is outside, and 111 W Elm St
+    // sits in a county pocket inside the city.
+    const rect = (x0, y0, x1, y1) => [[y0, x0], [y0, x1], [y1, x1], [y1, x0]].map(([y, x]) => { const p = at(x, y); return [p.lat, p.lng]; });
+    const cityOuter = rect(-60, -70, 320, 50);
+    const FAKE_NAMPA = {
+      id: 'nampa', name: 'Nampa', county: 'Canyon', updated: '2026-03-19',
+      bbox: { s: cityOuter[0][0], w: cityOuter[0][1], n: cityOuter[2][0], e: cityOuter[2][1] },
+      polys: [[cityOuter, rect(118, 12, 132, 28)]],
+    };
+    ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['geolocation'],
+      geolocation: { latitude: start.lat, longitude: start.lng, accuracy: 8 }, serviceWorkers: 'block', timezoneId: 'America/Boise',
+    });
+    await mocks(ctx, tilePng);
+    await ctx.route('**/data/cities/nampa.json', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE_NAMPA) }));
+    await ctx.addInitScript(FAKE_SPEECH);
+    page = await ctx.newPage();
+    watchErrors(page);
+    await page.goto(BASE);
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    const both = rect(-25, -45, 280, 145), oakOnly = rect(-25, 60, 280, 160);
+    // A zone loaded before any city is set has both streets.
+    await page.click('#start-zone');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await sheetButton('Knock anywhere (no city limits)');
+    await K(([ring]) => window.__knock.createZone('Both streets', ring), [both]);
+    await waitFor(() => window.__knock.S.houses.size === 44, null, 6000);
+    await page.click('#gear');
+    await sheetButton('Change');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await page.locator('#sheet .option', { hasText: 'Nampa' }).click();
+    const cityOn = await waitFor(() => /Nampa city limits are on/.test(document.getElementById('toast').innerText), null, 5000);
+    check('Picking a city turns on its limits', cityOn && (await K(() => window.__knock.S.city && window.__knock.S.city.name)) === 'Nampa');
+    check('The city limits are drawn on the map', (await K(() => window.__knock.R.layers.city.getLayers().length)) >= 2);
+    const outsideAddrs = await K(() => [...window.__knock.S.houses.values()].filter((h) => !window.__knock.inCity(h)).map((h) => h.address || ''));
+    check('Houses on the far street and in the county pocket count as outside', outsideAddrs.includes('111 W Elm St') && outsideAddrs.every((a) => /W Oak St/.test(a) || a === '111 W Elm St') && outsideAddrs.length > 20, outsideAddrs.length + '');
+    check('Picking the city says how many loaded houses it skips', (await text('#toast')).includes(`${outsideAddrs.length} houses already on the map outside them are skipped`), await text('#toast'));
+    await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 17, { animate: false }), [at(125, 50).lat, at(125, 50).lng]);
+    await gps(0, 100); // standing on W Oak St
+    check('Standing outside the city shows a warning', (await page.locator('#city-warn').isVisible()) && (await text('#city-warn')).includes('Outside Nampa city limits'));
+    await shot('city-outside');
+    await K(() => window.__knock.goNext());
+    const nextAddr = await K(() => window.__knock.S.houses.get(window.__knock.R.current).address);
+    check('Next never takes you outside the city', /W Elm St$/.test(nextAddr) && nextAddr !== '111 W Elm St', nextAddr);
+    await gps(0, 20);
+    check('Inside the city the warning goes away', !(await page.locator('#city-warn').isVisible()));
+    await K(() => window.__knock.renderAll());
+    await sleep(100);
+    const dots = await K(() => window.__knock.R.layers.houses.getLayers().map((l) => window.__knock.inCity({ lat: l.getLatLng().lat, lng: l.getLatLng().lng })));
+    check('Houses to knock show only inside the city', dots.filter((x) => x).length > 10 && dots.filter((x) => !x).length === 0, `${dots.filter((x) => x).length} in, ${dots.filter((x) => !x).length} out`);
+    await gps(125, 20);
+    check('A county pocket inside the city counts as outside', (await K(() => window.__knock.S.houses.get(window.__knock.R.current)?.address)) === '111 W Elm St' && (await page.locator('#city-warn').isVisible()));
+    await K(([ring]) => window.__knock.createZone('North of Oak', ring), [oakOnly]);
+    check('A zone outside the city loads no houses', await waitFor(() => /outside Nampa city limits, so no houses were loaded/.test(document.getElementById('toast').innerText), null, 6000));
+    await K(([ring]) => window.__knock.createZone('Across the line', ring), [both]);
+    check('A zone across the city line loads only the houses inside it', await waitFor(() => /outside Nampa city limits were left out/.test(document.getElementById('toast').innerText), null, 6000));
+    await page.reload();
+    await waitFor(() => window.__knock && window.__knock.R.map);
+    check('The city is remembered after closing the app', (await K(() => window.__knock.S.city && window.__knock.S.city.name)) === 'Nampa' && (await K(() => window.__knock.R.layers.city.getLayers().length)) >= 2);
+    await page.click('#zone-chip');
+    await sheetButton('Change');
+    await waitFor(() => !!document.querySelector('#sheet .option'));
+    await sheetButton('Knock anywhere (no city limits)');
+    check('City limits can be turned off', (await K(() => window.__knock.S.city)) === null && (await K(() => window.__knock.R.layers.city.getLayers().length)) === 0 && !(await page.locator('#city-warn').isVisible()));
     await ctx.close();
 
     // ================= A new version reaches the phone by itself =================

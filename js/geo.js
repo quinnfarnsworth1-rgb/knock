@@ -20,6 +20,25 @@ export function inRing(lat, lng, ring) {
   return inside;
 }
 
+/**
+ * A city's limits: polygons with holes ([[outer, ...holes], ...], [lat, lng] rings). Holes are
+ * county pockets inside the city, so they count as outside. Each ring keeps a bounding box,
+ * so contains() skips most rings without walking their edges.
+ */
+export function areaShape(polys) {
+  const rings = polys.map((p) => p.map((r) => ({ r, b: bboxOf(r) })));
+  const inBox = (b, lat, lng) => lat >= b.s && lat <= b.n && lng >= b.w && lng <= b.e;
+  return {
+    contains(lat, lng) {
+      for (const [outer, ...holes] of rings) {
+        if (!inBox(outer.b, lat, lng) || !inRing(lat, lng, outer.r)) continue;
+        if (!holes.some((h) => inBox(h.b, lat, lng) && inRing(lat, lng, h.r))) return true;
+      }
+      return false;
+    },
+  };
+}
+
 /** Polygon area in square metres. */
 export function areaM2(ring) {
   if (!ring || ring.length < 3) return 0;
