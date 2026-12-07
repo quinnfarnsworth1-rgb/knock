@@ -1,6 +1,7 @@
 // Phase 5: numbers for the Stats tab. Pure functions over the house records.
 import { sunsetAt } from './geo.js';
 import { sessions } from './routing.js';
+import { isDoor } from './model.js';
 
 export const RANGES = [
   { id: 'today', label: 'Today' },
@@ -36,6 +37,7 @@ export function computeStats(houses, zones, { from = 0, now = new Date(), lat = 
     return (dusk && d >= dusk) || d.getHours() < 6;
   };
 
+  let signs = 0;
   let knocks = 0, opens = 0, yeses = 0, closes = 0, revenue = 0, darkKnocks = 0, darkOpens = 0, dayKnocks = 0, dayOpens = 0;
   const hours = Array.from({ length: 24 }, (_, h) => ({ key: h, knocks: 0, opens: 0, yeses: 0 }));
   const days = Array.from({ length: 7 }, (_, d) => ({ key: d, label: DAY_NAMES[d], knocks: 0, opens: 0, yeses: 0 }));
@@ -51,6 +53,7 @@ export function computeStats(houses, zones, { from = 0, now = new Date(), lat = 
     for (const k of h.knocks || []) {
       const d = new Date(k.t);
       const t = d.getTime();
+      if (!isDoor(k.o)) { if (k.o === 'nosolicit' && inRange(t)) signs++; continue; } // a sign isn't a door
       if (k.o === 'no') sawNo = k;
       if (k.o === 'yes' && sawNo && inRange(t)) {
         turnarounds.push({ id: h.id, address: h.address || h.approx || 'Address unknown', noAt: sawNo.t, noReason: sawNo.reason || h.reason || null, yesAt: k.t, said: k.transcript || k.summary || '' });
@@ -92,7 +95,7 @@ export function computeStats(houses, zones, { from = 0, now = new Date(), lat = 
   const best = trusted.length ? trusted.reduce((a, b) => (b.opens / b.knocks > a.opens / a.knocks ? b : a)) : null;
 
   return {
-    knocks, opens, yeses, closes, revenue,
+    knocks, opens, yeses, closes, revenue, signs,
     noAnswers: knocks - opens,
     nos: opens - yeses,
     doorsPerYes: yeses ? knocks / yeses : null,

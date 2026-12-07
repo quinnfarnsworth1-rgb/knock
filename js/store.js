@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   redDays: 180,
   lastBackup: null,
   anyCity: false, // the rep chose to knock without city limits
+  emailHook: '', // the rep's Gmail hookup (a Google Apps Script web app address); '' = not hooked up
+  emailKey: '',  // ties that hookup to this phone's Knock
 };
 
 export const S = {

@@ -1,10 +1,11 @@
 // Knock: one-tap (or zero-tap) door logging for one rep. Phases 1-5.
 import { $, el, uid, fmtAgo, fmtMoney, fmtPct, fmtDist, plural, b64urlEncode, b64urlDecode, csvCell, smsLink, mailLink } from './util.js';
 import { dist, inRing, bboxOf, areaM2, round6, lotCells, areaShape, Grid } from './geo.js';
-import { OUTCOMES, REASONS, NO_SOLICITING, FILTERS, isKnocked, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, restore, statusLine, leadStage } from './model.js';
+import { OUTCOMES, REASONS, FILTERS, isKnocked, isDoor, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, knockMode, fixKnock, clearKnock, restore, statusLine, leadStage } from './model.js';
 import { S, grid, openDB, loadAll, putHouse, putHouses, removeHouse, putZone, removeZone, saveSettings, saveUi, saveCity, zoneAt, assignZones, wipeAll, exportData, importData, requestPersistence } from './store.js';
 import { overpassQuery, fetchOverpass, housesFromOverpass, otherBuildingsFromOverpass, mergeFresh } from './osm.js';
 import { fetchAddressPoints, combineWithAddresses, addressKey } from './addresses.js';
+import { GMAIL_SCRIPT, cleanHookUrl, newKey, postEmail, OfflineError } from './email.js';
 import { guessMapping, sampleValues, collectKeys, toFeatures, featuresToHouses, mergeImported } from './importer.js';
 import { analyzeTranscript, isCommand, learnPitch } from './analyze.js';
 import { VoiceEngine } from './voice.js';
@@ -14,11 +15,12 @@ import { estimateMinPerDoor } from './routing.js';
 import { loadBox, boxRing, covered, buildAreas } from './areas.js';
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
 const LOCK_RELEASE_M = 70;  // a picked house stays picked until you walk this far away
+const AT_DOOR_M = 50;       // closer than this, a new dot on a later day counts as knocking again
 const SEG_KEEP_M = 30;      // a conversation stays with its house within this distance
 const DOT_ZOOM = 16;        // result dots show from this zoom in (zoomed out you see the red/green land)
 const HOUSE_DOT_ZOOM = 17;  // white dots for houses not knocked yet show from this zoom in
@@ -60,7 +62,11 @@ async function init() {
   if (!window.__knockNoTiles && S.ui.basemap === 'satellite') setBasemap('satellite', false);
   checkRun();
   setInterval(checkRun, 10000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRun(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkRun(); flushOutbox(); } });
+  // Emails to Scott that waited for signal go out as soon as there is some.
+  window.addEventListener('online', () => flushOutbox());
+  setInterval(() => { if ((S.ui.outbox || []).length && navigator.onLine !== false) flushOutbox(); }, 60000);
+  setTimeout(() => flushOutbox(), 1500);
   refreshPitch();
   renderCity();
   renderAll();
@@ -457,7 +463,8 @@ function pickCurrent() {
       const walkedOn = R.lock.loggedAt && dist(pos, R.lock.loggedAt) > 12;   // logged it, then left
       const wentFar = dist(pos, R.lock.origin) > LOCK_RELEASE_M && dist(pos, h) > NEAR_M;
       const nearer = grid.near(pos, NEAR_M)[0];                                  // standing at a different door
-      const elsewhere = dist(pos, R.lock.origin) > 20 && nearer && nearer[0].id !== h.id && nearer[1] + 10 < dist(pos, h);
+      // (GPS drifts indoors, so a jump no bigger than its accuracy isn't walking somewhere)
+      const elsewhere = dist(pos, R.lock.origin) > Math.max(20, Math.min(pos.acc || 0, 60)) && nearer && nearer[0].id !== h.id && nearer[1] + 10 < dist(pos, h);
       if (walkedOn || wentFar || elsewhere) R.lock = null;
       else return h.id;
     }
@@ -491,10 +498,12 @@ function lockTo(id) {
   renderBar();
 }
 
+/** Tapping a house's dot on the map picks it and opens its profile. */
 function onHouseTap(h) {
   if (R.drawing) return;
   lockTo(h.id);
   buzz(10);
+  openHouse(h);
 }
 
 // Addresses for houses the map has no number for (e.g. dropped pins). One lookup at a time.
@@ -526,7 +535,7 @@ async function queueGeocode(h) {
 function renderBar() {
   const h = currentHouse();
   $('#house-bar').classList.toggle('hidden', !!R.drawing);
-  const addr = $('#house-address'), sub = $('#house-sub'), nos = $('#nosolicit');
+  const addr = $('#house-address'), sub = $('#house-sub'), clr = $('#clear-dot');
   const outcomes = $('#outcomes'), drop = $('#drop-pin'), start = $('#start-zone'), next = $('#next');
 
   renderCityWarn();
@@ -542,7 +551,7 @@ function renderBar() {
     start.classList.toggle('next', pick);
     start.classList.toggle('closest', !pick); start.classList.toggle('start-alt', !pick);
     $('#start-draw').classList.toggle('hidden', pick || !!window.__knockDemo);
-    for (const x of [outcomes, drop, next, nos, $('#directions')]) x.classList.add('hidden');
+    for (const x of [outcomes, drop, next, clr, $('#directions')]) x.classList.add('hidden');
     start.classList.remove('hidden');
     $('#practice-start').classList.toggle('hidden', !!window.__knockDemo);
     return;
@@ -558,16 +567,15 @@ function renderBar() {
     let line = statusLine(h, fmtAgo);
     if (R.pos) { const d = dist(R.pos, h); if (d > 25) line += ' · ' + fmtDist(d) + ' away'; }
     sub.append(line);
-    outcomes.classList.remove('hidden'); nos.classList.remove('hidden');
+    outcomes.classList.remove('hidden');
+    clr.classList.toggle('hidden', !isKnocked(h));
     $('#directions').classList.toggle('hidden', !(R.pos && dist(R.pos, h) > MAPS_BUTTON_M));
-    const signed = h.outcome === 'no' && h.reason === NO_SOLICITING;
-    for (const b of outcomes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(h.outcome === b.dataset.o && !(signed && b.dataset.o === 'no')));
-    nos.setAttribute('aria-pressed', String(signed));
+    for (const b of outcomes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(h.outcome === b.dataset.o));
     drop.classList.add('hidden');
   } else {
     addr.textContent = R.pos ? 'No house here' : R.gpsError ? 'Location is off' : 'Finding your location…';
     sub.textContent = R.pos ? 'Tap a house on the map, or drop a pin where you stand.' : R.gpsError || 'Or tap a house on the map.';
-    outcomes.classList.add('hidden'); nos.classList.add('hidden'); $('#directions').classList.add('hidden');
+    outcomes.classList.add('hidden'); clr.classList.add('hidden'); $('#directions').classList.add('hidden');
     drop.classList.remove('hidden');
     drop.textContent = R.pos ? 'Drop a pin here' : 'Drop a pin at the map center';
   }
@@ -583,7 +591,7 @@ function runCounts(run) {
   const from = new Date(run.start).getTime();
   let doors = 0, answered = 0, yeses = 0;
   for (const h of S.houses.values()) for (const k of h.knocks || []) {
-    if (new Date(k.t).getTime() < from) continue;
+    if (new Date(k.t).getTime() < from || !isDoor(k.o)) continue;
     doors++; if (k.o !== 'no_answer') answered++; if (k.o === 'yes') yeses++;
   }
   return { doors, answered, yeses };
@@ -854,30 +862,60 @@ async function save(h) {
   catch { toast('Could not save. Is the phone out of storage?', { ms: 7000 }); }
 }
 
+/**
+ * Give a house a dot. A new knock, unless it's a change: the same day, or from away from the
+ * house (fixing dots on the map), the last knock is changed instead, so the stats change with it.
+ * Only at the door on a later day does it count as knocking again.
+ */
 async function logOutcome(o, opts = {}) {
   const h = opts.house || currentHouse();
-  if (!h) return;
-  let reason = opts.reason;
-  if (o === 'nosolicit') { o = 'no'; reason = NO_SOLICITING; } // a no-soliciting sign just makes the house red
+  if (!h || !OUTCOMES[o]) return;
+  const reason = opts.reason;
   const src = opts.src || 'tap';
+  const now = new Date();
+  const atDoor = !!(R.pos && dist(R.pos, h) <= AT_DOOR_M);
+  const mode = knockMode(h, now, atDoor);
+  const extra = { src, summary: opts.summary, transcript: opts.transcript, reason };
+  const prev = lastKnock(h);
+  const res = mode === 'fix' ? fixKnock(h, o, extra, now) : applyKnock(h, o, extra, now);
   if (R.lock && R.lock.id === h.id && R.pos) R.lock.loggedAt = { lat: R.pos.lat, lng: R.pos.lng };
-  const { before, knock } = applyKnock(h, o, { src, summary: opts.summary, transcript: opts.transcript, reason });
   if (opts.note) appendNote(h, opts.note);
   if (R.seg && R.seg.houseId === h.id && src === 'tap') {
-    R.seg.manualKnock = knock;
-    if (o === 'no_answer' || reason === NO_SOLICITING) { R.seg = null; R.segDoneFor = h.id; renderMic(); }
+    R.seg.manualKnock = res.knock;
+    if (o === 'no_answer' || o === 'nosolicit') { R.seg = null; R.segDoneFor = h.id; renderMic(); }
   }
+  if (res.same && !opts.note) { refreshHouseViews(); toast(`Already ${OUTCOMES[o].label} · ${houseLabel(h)}`, { ms: 2500 }); return res; }
   await save(h);
   buzz();
   refreshHouseViews();
-  const label = reason === NO_SOLICITING ? 'No soliciting' : OUTCOMES[o].label;
-  toast(`${label}${src === 'voice' ? ' (heard)' : ''} · ${houseLabel(h)}`, { action: 'Undo', onAction: () => undoTo(h, before) });
+  const label = OUTCOMES[o].label;
+  let msg;
+  if (mode === 'fix') msg = `Changed to ${label} · ${houseLabel(h)}${prev && !sameDayAs(prev.t, now) ? ` (the ${fmtDay(prev.t)} knock)` : ''}`;
+  else msg = `${label}${src === 'voice' ? ' (heard)' : ''} · ${houseLabel(h)}${h.knocks.length > 1 ? ` · knocked again (${ordinal(h.knocks.length)} time)` : ''}`;
+  toast(msg, { action: 'Undo', onAction: () => undoTo(h, res.before) });
+  return res;
 }
+
+/** The "nothing" dot: takes the last dot off a house (a mis-tap), back to how it was. */
+async function clearDot(h) {
+  if (!h || !isKnocked(h)) return;
+  const { before } = clearKnock(h);
+  if (R.seg && R.seg.houseId === h.id) { R.seg.manualKnock = null; }
+  await save(h);
+  buzz();
+  refreshHouseViews();
+  const back = h.outcome ? `back to ${OUTCOMES[h.outcome] ? OUTCOMES[h.outcome].label : 'knocked'} (${fmtDay(lastKnock(h).t)})` : 'not knocked';
+  toast(`Dot cleared · ${houseLabel(h)} · ${back}`, { action: 'Undo', onAction: () => undoTo(h, before) });
+}
+
+const sameDayAs = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const fmtDay = (iso) => (sameDayAs(iso, Date.now()) ? 'today' : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 async function undoTo(h, before) {
   restore(h, before);
   await save(h);
-  closeSheet();
+  if (R.sheetHouse === h.id) openHouse(h); else closeSheet();
   refreshHouseViews();
   toast('Undone');
 }
@@ -1478,7 +1516,8 @@ function renderLeads() {
   const rows = by[R.leadTab].map((h) => {
     const L_ = h.lead || {};
     const initials = (L_.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-    const when = h.result ? `${h.result.status === 'sold' ? 'Sold' : 'Not sold'} ${fmtAgo(h.result.at)}` : L_.sentAt ? `Sent ${fmtAgo(L_.sentAt)}` : `Said yes ${fmtAgo((lastKnock(h) || {}).t || Date.now())}`;
+    const mailed = L_.email ? (L_.email.state === 'sent' ? ' · emailed' : L_.email.state === 'waiting' ? ' · email waiting' : ' · email failed') : '';
+    const when = h.result ? `${h.result.status === 'sold' ? 'Sold' : 'Not sold'} ${fmtAgo(h.result.at)}` : L_.sentAt ? `Sent ${fmtAgo(L_.sentAt)}${mailed}` : `Said yes ${fmtAgo((lastKnock(h) || {}).t || Date.now())}`;
     return el('button', { class: 'lead', type: 'button', onclick: () => openHouse(h) },
       el('span', { class: 'avatar', 'aria-hidden': 'true', text: initials || '⌂' }),
       el('span', { class: 'lead-main' },
@@ -1512,6 +1551,19 @@ function openHouse(h) {
   const parts = [];
   const stage = leadStage(h);
 
+  // The dots: change this house's answer right here (or clear it after a mis-tap).
+  const pick = async (o) => {
+    if (o === 'clear') await clearDot(h); else await logOutcome(o, { house: h });
+    if (S.houses.has(h.id)) openHouse(h);
+  };
+  const dotBtn = (o, label, cls) => el('button', {
+    type: 'button', class: 'dot-pick-btn ' + cls, 'data-o': o, 'aria-pressed': String(o !== 'clear' && h.outcome === o),
+    disabled: o === 'clear' && !isKnocked(h), onclick: () => pick(o),
+  }, el('span', { class: 'dot-swatch', 'aria-hidden': 'true' }), el('span', { class: 'dot-label', text: label }));
+  parts.push(el('div', { class: 'dot-pick', role: 'group', 'aria-label': 'This house\'s dot' },
+    dotBtn('no_answer', 'No answer', 'd-no_answer'), dotBtn('no', 'No', 'd-no'), dotBtn('yes', 'Yes', 'd-yes'),
+    dotBtn('nosolicit', 'No soliciting', 'd-nosolicit'), dotBtn('clear', 'Clear', 'd-clear')));
+
   if (isLead) {
     const garage = el('div', { class: 'chips' }, ['1-car', '2-car', '3-car', '4-car'].map((g) => el('button', {
       type: 'button', text: g, 'aria-pressed': String(h.lead.garage === g),
@@ -1525,6 +1577,7 @@ function openHouse(h) {
     parts.push(el('div', { class: 'actions' },
       el('button', { class: 'btn primary', type: 'button', text: stage === 'to_send' ? 'Send to ' + (S.settings.scottName || 'Scott') : 'Send to ' + (S.settings.scottName || 'Scott') + ' again', onclick: () => sendLead(h) }),
       h.lead.phone ? el('a', { class: 'btn ghost', href: 'tel:' + h.lead.phone.replace(/[^\d+]/g, ''), text: 'Call ' + (h.lead.name || 'them') }) : null));
+    parts.push(emailStatusEl(h));
     if (stage !== 'to_send') {
       const amount = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Job amount, e.g. 2400', value: h.result && h.result.amount ? String(h.result.amount) : '', 'aria-label': 'Job amount' });
       const setResult = async (status) => {
@@ -1553,6 +1606,7 @@ function openHouse(h) {
   const hist = (h.knocks || []).slice().reverse().map((k) => el('div', { class: 'hist' },
     el('span', { class: 'dot', style: `background:${(OUTCOMES[k.o] || OUTCOMES.no_answer).color}` }),
     el('div', {}, el('strong', { text: `${(OUTCOMES[k.o] || OUTCOMES.no_answer).label} · ${new Date(k.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${k.src === 'voice' ? ' · heard' : ''}` }),
+      k.was && k.was !== k.o && OUTCOMES[k.was] ? el('p', { class: 'muted', text: `Changed from ${OUTCOMES[k.was].label}` }) : null,
       k.summary ? el('p', { text: k.summary }) : null)));
   if (hist.length) parts.push(el('details', {}, el('summary', { text: `Knock history (${hist.length})` }), ...hist));
 
@@ -1567,6 +1621,7 @@ function openHouse(h) {
   const title = isLead && h.lead.name ? h.lead.name : houseLabel(h);
   const sub = isLead ? `${h.lead.name ? houseLabel(h) + ' · ' : ''}${STAGES.find((x) => x.id === stage).label}` : statusLine(h, fmtAgo);
   openSheet(title, sub, ...parts);
+  R.sheetHouse = h.id;
 }
 
 function appBase() { return new URL('./', location.href).href; }
@@ -1588,6 +1643,8 @@ function leadMessage(h) {
   return lines.join('\n');
 }
 
+const leadSubject = (h) => `Epoxy lead: ${h.lead && h.lead.name ? h.lead.name + ', ' : ''}${houseLabel(h)}`;
+
 function sendLead(h) {
   const st = S.settings;
   if (!st.scottPhone && !st.scottEmail) {
@@ -1595,8 +1652,18 @@ function sendLead(h) {
     return;
   }
   const body = leadMessage(h);
-  const subject = `Epoxy lead: ${houseLabel(h)}`;
+  const subject = leadSubject(h);
   const mark = async () => { h.lead = h.lead || {}; h.lead.sentAt = new Date().toISOString(); await save(h); refreshHouseViews(); };
+  if (emailOn()) {
+    // Gmail is hooked up: the email goes by itself, and the text opens too if Scott has a mobile.
+    h.lead = h.lead || {};
+    h.lead.sentAt = new Date().toISOString();
+    queueLeadEmail(h);
+    refreshHouseViews();
+    if (st.scottPhone) openExternal(smsLink(st.scottPhone, body));
+    else { if (R.sheetHouse === h.id) openHouse(h); toast(`Emailing ${st.scottName || 'Scott'}…`); }
+    return;
+  }
   const viaText = () => { mark(); openExternal(smsLink(st.scottPhone, body)); };
   const viaMail = () => { mark(); openExternal(mailLink(st.scottEmail, subject, body)); };
   if (st.scottPhone && !st.scottEmail) return viaText();
@@ -1605,6 +1672,136 @@ function sendLead(h) {
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', type: 'button', text: 'Text', onclick: () => { closeSheet(); viaText(); } }),
       el('button', { class: 'btn ghost', type: 'button', text: 'Email', onclick: () => { closeSheet(); viaMail(); } })));
+}
+
+// ====================================================================
+// Email to Scott, sent by itself from the rep's Gmail (see js/email.js). Emails wait in an
+// outbox (saved on the phone) until they go, so no signal just means "later".
+// ====================================================================
+const emailOn = () => !!(S.settings.emailHook && S.settings.scottEmail);
+
+function queueLeadEmail(h) {
+  const st = S.settings;
+  const item = { id: uid('mail-'), houseId: h.id, to: st.scottEmail, subject: leadSubject(h), body: leadMessage(h), queuedAt: new Date().toISOString() };
+  S.ui.outbox = [...(S.ui.outbox || []), item];
+  h.lead = h.lead || {};
+  h.lead.email = { state: 'waiting', at: item.queuedAt, to: item.to };
+  const sending = flushOutbox({ fresh: item.id }); // starts the request right away, before Messages opens
+  saveUi(); save(h);
+  return sending;
+}
+
+async function flushOutbox({ fresh = null, retry = false } = {}) {
+  if (R.flushing) { R.flushAgain = true; return; }
+  const st = S.settings;
+  if (!st.emailHook || !(S.ui.outbox || []).length) return;
+  R.flushing = true;
+  try {
+    for (const item of (S.ui.outbox || []).slice()) {
+      if (item.failed && !retry && item.id !== fresh) continue; // a real error waits for "Try again"
+      const h = S.houses.get(item.houseId);
+      const setState = async (email) => { if (h) { h.lead = h.lead || {}; h.lead.email = email; await save(h); showEmailStatus(h); } };
+      try {
+        await postEmail(st.emailHook, { key: st.emailKey, id: item.id, to: item.to, subject: item.subject, body: item.body, name: st.repName ? `${st.repName} (Knock)` : 'Knock' });
+        S.ui.outbox = (S.ui.outbox || []).filter((x) => x.id !== item.id);
+        await saveUi();
+        await setState({ state: 'sent', at: new Date().toISOString(), to: item.to });
+        toast(`Emailed ${st.scottName || 'Scott'} · ${h ? houseLabel(h) : item.subject}`);
+      } catch (e) {
+        const offline = e instanceof OfflineError;
+        item.failed = !offline; item.error = offline ? null : e.message;
+        await saveUi();
+        await setState({ state: offline ? 'waiting' : 'failed', at: item.queuedAt, to: item.to, error: item.error });
+        if (item.id === fresh || retry) {
+          toast(offline ? `No signal. The email to ${st.scottName || 'Scott'} sends by itself when you have signal.` : `Email to ${st.scottName || 'Scott'} didn't send: ${e.message}`, { ms: 8000 });
+        }
+        if (offline) break; // no signal: the rest wait too
+      }
+    }
+  } finally {
+    R.flushing = false;
+  }
+  if (R.flushAgain) { R.flushAgain = false; return flushOutbox(); }
+}
+
+function emailStatusEl(h) {
+  const m = h.lead && h.lead.email;
+  if (!m) return el('p', { id: 'lead-email-status', class: 'note hidden' });
+  const who = S.settings.scottName || 'Scott';
+  if (m.state === 'sent') return el('p', { id: 'lead-email-status', class: 'note email-ok', text: `✓ Emailed to ${who} (${m.to}) ${fmtAgo(m.at)}` });
+  if (m.state === 'waiting') return el('p', { id: 'lead-email-status', class: 'note', text: `Email to ${who} is waiting for signal. It sends by itself.` });
+  return el('div', { id: 'lead-email-status', class: 'email-failed' },
+    el('p', { class: 'note', text: `Email to ${who} didn't send: ${m.error || 'unknown error'}` }),
+    el('button', { class: 'btn ghost small', type: 'button', text: 'Try again', onclick: () => flushOutbox({ retry: true }) }));
+}
+
+function showEmailStatus(h) {
+  const cur = $('#lead-email-status');
+  if (cur && R.sheetHouse === h.id) cur.replaceWith(emailStatusEl(h));
+  if (R.tab === 'leads') renderLeads();
+}
+
+function emailSection() {
+  const st = S.settings;
+  const who = st.scottName || 'Scott';
+  const waiting = (S.ui.outbox || []).length;
+  const on = !!st.emailHook;
+  return el('div', { class: 'section' }, el('h4', { text: `Email leads to ${who}` }),
+    el('p', { class: 'note', text: on
+      ? (st.scottEmail ? `On. Every lead you send ${who} is also emailed to ${st.scottEmail} from your Gmail, by itself.` : `Your Gmail is hooked up. Add ${who}'s email above so leads go to him.`)
+      : `Hook up your Gmail once, and every lead you send ${who} is also emailed to him by itself, from your Gmail. Free.` }),
+    waiting ? el('p', { class: 'note', text: `${plural(waiting, 'email', 'emails')} waiting to send.` }) : null,
+    el('div', { class: 'actions' }, on ? [
+      el('button', { class: 'btn ghost', type: 'button', text: 'Send me a test email', onclick: () => connectEmail(st.emailHook) }),
+      waiting ? el('button', { class: 'btn ghost', type: 'button', text: 'Send waiting emails now', onclick: () => flushOutbox({ retry: true }) }) : null,
+      el('button', { class: 'btn ghost', type: 'button', text: 'Unhook Gmail', onclick: async () => { st.emailHook = ''; await saveSettings(); closeSheet(); toast('Gmail unhooked. Leads go by text or your mail app again.'); } }),
+    ] : el('button', { class: 'btn primary', type: 'button', text: 'Hook up my Gmail', onclick: openEmailSetup })));
+}
+
+function openEmailSetup() {
+  const st = S.settings;
+  if (!st.emailKey) { st.emailKey = newKey(); saveSettings(); }
+  const url = el('input', { type: 'url', id: 'email-hook-url', placeholder: 'https://script.google.com/macros/s/…/exec', value: st.emailHook || '', 'aria-label': 'Web app URL', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const code = el('textarea', { class: 'code', readonly: true, 'aria-label': 'The code', text: GMAIL_SCRIPT });
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(GMAIL_SCRIPT); toast('Code copied. Now open Google Apps Script.'); }
+    catch { code.closest('details').open = true; code.focus(); code.select(); toast('Copy the selected code.'); }
+  };
+  const step = (n, text, ...extra) => el('li', {}, el('span', { class: 'step-n', text: n }), el('div', { class: 'step-body' }, el('p', { text }), ...extra));
+  openSheet('Hook up your Gmail', 'Once, about 2 minutes. Then every lead you send Scott is emailed to him from your Gmail, by itself.',
+    el('ol', { class: 'steps' },
+      step('1', 'Copy the code.', el('button', { class: 'btn primary small', type: 'button', text: 'Copy code', onclick: copy })),
+      step('2', 'Open Google Apps Script, signed in with your Gmail. Select everything in the editor and paste over it.',
+        el('button', { class: 'btn ghost small', type: 'button', text: 'Open Google Apps Script', onclick: () => openExternal('https://script.new', true) })),
+      step('3', 'Tap Deploy, then New deployment. Tap the gear next to "Select type" and pick Web app. Set "Who has access" to Anyone, then tap Deploy.'),
+      step('4', 'Tap Authorize access and pick your Gmail. Google warns the app isn\'t verified (it\'s your own script): tap Advanced, then "Go to Untitled project", then Allow.'),
+      step('5', 'Copy the Web app URL (it ends in /exec), paste it here and tap Connect.', url,
+        el('button', { class: 'btn primary', type: 'button', text: 'Connect and email me a test', onclick: () => connectEmail(url.value) }))),
+    el('details', {}, el('summary', { text: 'See the code' }), code),
+    el('p', { class: 'note', text: `Easier on a computer: open ${appBase()}email-setup.html there for steps 1 to 4, then paste the URL here. Only this phone's Knock can use your hookup.` }));
+}
+
+async function connectEmail(raw) {
+  const u = cleanHookUrl(raw);
+  if (!u) { toast('Paste the Web app URL. It starts with https://script.google.com and ends in /exec.', { ms: 7000 }); return false; }
+  const st = S.settings;
+  if (!st.emailKey) { st.emailKey = newKey(); await saveSettings(); }
+  toast('Connecting to your Gmail…', { ms: 30000 });
+  try {
+    const j = await postEmail(u, { key: st.emailKey, test: true, name: 'Knock', subject: 'Knock is hooked up to your Gmail',
+      body: `This is a test from Knock.
+
+Leads you send ${st.scottName || 'Scott'} are now emailed to ${st.scottEmail || 'him (add his email in Knock Settings)'} from this Gmail, by themselves.` });
+    st.emailHook = u;
+    await saveSettings();
+    closeSheet();
+    toast(`Hooked up. A test email went to ${j.to}.${st.scottEmail ? '' : ' Add Scott\'s email in Settings.'}`, { ms: 8000 });
+    flushOutbox({ retry: true });
+    return true;
+  } catch (e) {
+    toast(e instanceof OfflineError ? 'Couldn\'t reach Google. Try again with signal.' : e.message, { ms: 9000 });
+    return false;
+  }
 }
 
 // Scott's result comes back as a link: …/#result=<code>
@@ -1669,6 +1866,7 @@ function renderStats() {
   out.push(el('div', { class: 'card' },
     el('h2', { text: 'Your doors' }),
     el('p', { class: 'lede' }, 'You knocked ', el('b', { text: plural(st.knocks, 'door', 'doors') }), '. ', el('b', { text: st.opens.toLocaleString() }), ' answered and ', el('b', { text: st.yeses.toLocaleString() }), ' said yes.'),
+    st.signs ? el('p', { class: 'note', text: `Plus ${plural(st.signs, 'no-soliciting sign', 'no-soliciting signs')} skipped (black dots, not counted as doors).` }) : null,
     donut([
       { label: 'No answer', value: st.noAnswers, color: OUTCOMES.no_answer.color },
       { label: 'No', value: st.nos, color: OUTCOMES.no.color },
@@ -1812,6 +2010,7 @@ function openSettings() {
   openSheet('Settings', null,
     el('div', { class: 'section first' }, el('h4', { text: 'You' }), ...text('Your name', 'repName'), ...text('Your mobile (for Scott\'s replies)', 'repPhone', 'tel')),
     el('div', { class: 'section' }, el('h4', { text: 'Scott' }), ...text('Name', 'scottName'), ...text('Mobile', 'scottPhone', 'tel'), ...text('Email', 'scottEmail', 'email')),
+    emailSection(),
     el('div', { class: 'section' }, el('h4', { text: 'Knocking' }),
       el('label', { text: 'City you knock in' }), cityRow(),
       ...choice('Open Google Maps on Next', 'mapsOnNext', [['never', 'Never'], ['far', 'When far'], ['always', 'Every house']],
@@ -2020,6 +2219,7 @@ function switchTab(tab) {
 }
 
 function openSheet(title, sub, ...content) {
+  R.sheetHouse = null;
   const s = $('#sheet');
   s.replaceChildren(...[
     el('div', { class: 'sheet-head' }, el('h3', { id: 'sheet-title', text: title }), el('button', { class: 'sheet-close', type: 'button', 'aria-label': 'Close', text: '✕', onclick: closeSheet })),
@@ -2031,6 +2231,7 @@ function openSheet(title, sub, ...content) {
 }
 
 function closeSheet() {
+  R.sheetHouse = null;
   $('#sheet').classList.add('hidden');
   $('#backdrop').classList.add('hidden');
   const cb = R.onSheetClose; R.onSheetClose = null;
@@ -2085,7 +2286,7 @@ function bindUI() {
   $('#gear').addEventListener('click', openSettings);
   $('#filter-btn').addEventListener('click', openFilters);
   $('#run-pill').addEventListener('click', () => openRunSheet(false));
-  $('#nosolicit').addEventListener('click', () => { const now = Date.now(); if (now - R.lastTap < 350) return; R.lastTap = now; logOutcome('nosolicit'); });
+  $('#clear-dot').addEventListener('click', () => { const now = Date.now(); if (now - R.lastTap < 350) return; R.lastTap = now; clearDot(currentHouse()); });
   $('#mic').addEventListener('click', toggleVoice);
   if ($('#basemap')) $('#basemap').addEventListener('click', () => {
     const sat = S.ui.basemap !== 'satellite';
@@ -2109,7 +2310,8 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, tripAhead, migrateSettings, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, tripAhead, migrateSettings, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, clearDot, onHouseTap, dropPin, createZone, loadZoneHouses, applyResultCode,
+  sendLead, flushOutbox, connectEmail, openEmailSetup,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };

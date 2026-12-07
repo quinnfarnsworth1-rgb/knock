@@ -19,16 +19,16 @@
     var b = document.createElement('b'); b.textContent = 'The demo didn\'t start';
     var p = document.createElement('div'); p.textContent = 'Please screenshot this and send it to Claude.';
     var pre = document.createElement('pre');
-    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b7fb5a9da75';
+    pre.textContent = (problems.length ? problems.join('\n') : 'No error was reported.') + '\n' + navigator.userAgent + '\nbuild b65d35775c0';
     var again = document.createElement('button'); again.textContent = 'Try again'; again.onclick = function () { location.reload(); };
     box.append(b, p, pre, again);
     document.body.append(box);
   }, 12000);
 })();
 </script>
-<link rel="stylesheet" href="b7fb5a9da75/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="b7fb5a9da75/styles.css">
-<link rel="stylesheet" href="b7fb5a9da75/demo/demo.css">
+<link rel="stylesheet" href="b65d35775c0/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="b65d35775c0/styles.css">
+<link rel="stylesheet" href="b65d35775c0/demo/demo.css">
 <div id="app">
   <main class="views">
     <!-- 1. Knock: the only screen used at the door -->
@@ -76,13 +76,13 @@
             <button id="house-address" class="address" type="button"></button>
             <p id="house-sub" class="house-sub"></p>
           </div>
-          <button id="directions" class="nosolicit directions hidden" type="button" aria-label="Directions to this house in Google Maps">
+          <button id="directions" class="mini directions hidden" type="button" aria-label="Directions to this house in Google Maps">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 21.2 12 12 21.2 2.8 12z" stroke-width="2" stroke-linejoin="round" fill="none"/><path d="M9 14.5v-2.2c0-.8.6-1.4 1.4-1.4h4.1M13 8.9l2 2-2 2" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
             <span>Directions</span>
           </button>
-          <button id="nosolicit" class="nosolicit" type="button" aria-pressed="false" aria-label="No soliciting sign: mark this house red">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke-width="2"/><path d="M6 6l12 12" stroke-width="2" stroke-linecap="round"/></svg>
-            <span>No<br>soliciting</span>
+          <button id="clear-dot" class="mini clear-dot hidden" type="button" aria-label="Clear this house's dot (a mis-tap)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke-width="2" stroke-dasharray="3.2 2.6"/></svg>
+            <span>Clear<br>dot</span>
           </button>
         </div>
         <div id="outcomes" class="outcomes">
@@ -97,6 +97,10 @@
           <button class="o o-yes" data-o="yes" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
             <span>Yes</span>
+          </button>
+          <button class="o o-nosolicit" data-o="nosolicit" type="button" aria-label="No soliciting sign">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke-width="2.2"/><path d="M6 6l12 12" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>No soliciting</span>
           </button>
         </div>
         <button id="drop-pin" class="big drop hidden" type="button">Drop a pin here</button>
@@ -165,7 +169,7 @@
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <input id="file-input" type="file" class="hidden">
 
-<script src="b7fb5a9da75/demo/setup.js"></script>
-<script src="b7fb5a9da75/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="b7fb5a9da75/js/main.js"></script>
-<script type="module" src="b7fb5a9da75/demo/demo.js"></script>
+<script src="b65d35775c0/demo/setup.js"></script>
+<script src="b65d35775c0/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="b65d35775c0/js/main.js"></script>
+<script type="module" src="b65d35775c0/demo/demo.js"></script>

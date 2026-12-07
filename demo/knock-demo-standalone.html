@@ -716,6 +716,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   --yellow-text: #3d2e00;
   --red: #e03131;
   --green: #2b8a3e;
+  --sign: #343a40;
   --danger-bg: #fdecec; --danger-fg: #c92a2a;
   --good-bg: #e3f4e8; --good-fg: #1e6b31;
   --warn-bg: #fff4d6; --warn-fg: #7a5a00;
@@ -730,7 +731,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   :root:not([data-theme="light"]) {
     --bg: #0d0f14; --surface: #171a21; --surface-2: #1f232c; --glass: rgba(23, 26, 33, 0.92);
     --text: #f3f4f6; --muted: #9ca3af; --faint: #6b7280; --line: #2a2f3a;
-    --navy: #4c6ef5; --accent-soft: #1f2740; --tab-active: #91a7ff;
+    --navy: #4c6ef5; --accent-soft: #1f2740; --tab-active: #91a7ff; --sign: #4b525e;
     --practice-bg: #3a300c; --practice-text: #ffe08a; --practice-line: #5c4a14;
     --danger-bg: #3a1517; --danger-fg: #ffa8a8; --good-bg: #16301f; --good-fg: #8ce99a; --warn-bg: #3a2f10; --warn-fg: #ffd866;
     --series-1: #91a7ff; --series-2: #3a404d; --viz-ink: #f3f4f6; --viz-ink-2: #9ca3af; --viz-surface: #1f232c;
@@ -741,7 +742,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 :root[data-theme="dark"] {
   --bg: #0d0f14; --surface: #171a21; --surface-2: #1f232c; --glass: rgba(23, 26, 33, 0.92);
   --text: #f3f4f6; --muted: #9ca3af; --faint: #6b7280; --line: #2a2f3a;
-  --navy: #4c6ef5; --accent-soft: #1f2740; --tab-active: #91a7ff;
+  --navy: #4c6ef5; --accent-soft: #1f2740; --tab-active: #91a7ff; --sign: #4b525e;
   --practice-bg: #3a300c; --practice-text: #ffe08a; --practice-line: #5c4a14;
   --danger-bg: #3a1517; --danger-fg: #ffa8a8; --good-bg: #16301f; --good-fg: #8ce99a; --warn-bg: #3a2f10; --warn-fg: #ffd866;
   --series-1: #91a7ff; --series-2: #3a404d; --viz-ink: #f3f4f6; --viz-ink-2: #9ca3af; --viz-surface: #1f232c;
@@ -857,16 +858,15 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
 }
 .house-sub { margin: 3px 0 0; color: var(--muted); font-size: 14px; min-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .house-sub .star { color: #b07d00; font-weight: 650; }
-.nosolicit {
+.mini {
   flex: none; border: 0; background: var(--surface-2); color: var(--muted); border-radius: 14px;
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 9px; font-size: 10.5px; font-weight: 650; line-height: 1.1; text-align: center;
 }
-.nosolicit svg { width: 20px; height: 20px; fill: none; }
+.mini svg { width: 20px; height: 20px; fill: none; }
 .directions { background: var(--accent-soft); color: var(--navy); }
-.house-head .directions + .nosolicit { margin-left: -4px; }
-.nosolicit[aria-pressed="true"] { background: var(--danger-bg); color: var(--danger-fg); }
+.house-head .directions + .mini { margin-left: -4px; }
 
-.outcomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.outcomes { display: grid; grid-template-columns: 1fr 1fr 1fr .86fr; gap: 7px; }
 .o {
   border: 0; border-radius: 18px; min-height: 74px; padding: 10px 4px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
@@ -878,10 +878,14 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
 .o-no_answer { background: var(--yellow); color: var(--yellow-text); }
 .o-no { background: var(--red); }
 .o-yes { background: var(--green); }
+.o-nosolicit { background: var(--sign); color: #fff; font-size: 12.5px; line-height: 1.1; padding: 8px 2px; text-align: center; }
+.o-nosolicit svg { width: 22px; height: 22px; }
 .o[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px currentColor; }
 .o-no_answer[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--yellow); }
 .o-no[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--red); }
 .o-yes[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--green); }
+.o-nosolicit[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--sign); }
+@media (max-width: 380px) { .o { font-size: 14px; } .o-nosolicit { font-size: 11.5px; } }
 
 .big {
   display: flex; align-items: center; width: 100%; border: 0; border-radius: 18px;
@@ -973,7 +977,7 @@ svg .fill, svg path.fill, svg circle.fill { fill: currentColor; stroke: none; }
 .sheet label { display: block; font-size: 13px; font-weight: 650; color: var(--muted); margin: 12px 0 6px; }
 .sheet label.check { display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--text); }
 .sheet label.check input { width: 22px; height: 22px; accent-color: var(--navy); }
-.sheet input[type=text], .sheet input[type=tel], .sheet input[type=email], .sheet input[type=number], .sheet textarea, .sheet select {
+.sheet input[type=text], .sheet input[type=tel], .sheet input[type=email], .sheet input[type=url], .sheet input[type=number], .sheet textarea, .sheet select {
   width: 100%; font: inherit; font-size: 17px; padding: 12px 14px; border-radius: 12px;
   border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
 }
@@ -1143,6 +1147,36 @@ body.practice:not([data-tab="knock"]) .toast { bottom: calc(env(safe-area-inset-
 .sheet .plain-list { margin: 6px 0 4px; padding-left: 20px; font-size: 15px; }
 .sheet .plain-list li { margin: 5px 0; }
 
+/* ---------- House profile: the dots ---------- */
+.dot-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 2px 0 14px; }
+.dot-pick-btn {
+  border: 0; background: var(--surface-2); border-radius: 14px; padding: 9px 2px 8px; min-height: 64px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
+  color: var(--text); font-size: 11.5px; font-weight: 650; line-height: 1.1; text-align: center; touch-action: manipulation;
+}
+.dot-pick-btn:active { transform: scale(.97); }
+.dot-pick-btn:disabled { opacity: .45; }
+.dot-swatch { width: 24px; height: 24px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--surface); }
+.d-no_answer .dot-swatch { background: var(--yellow); }
+.d-no .dot-swatch { background: var(--red); }
+.d-yes .dot-swatch { background: var(--green); }
+.d-nosolicit .dot-swatch { background: var(--sign); }
+.d-clear .dot-swatch { background: transparent; border: 2px dashed var(--faint); box-shadow: none; }
+.dot-pick-btn[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--navy); }
+
+/* ---------- Gmail hookup ---------- */
+.steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; }
+.step-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: var(--navy-text); font-size: 14px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+.step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.step-body p { margin: 0; font-size: 15px; }
+.step-body input { width: 100%; }
+.step-body .btn:not(.small) { width: 100%; }
+.sheet textarea.code, textarea.code { width: 100%; min-height: 220px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+.email-ok { color: var(--good-fg); font-weight: 600; }
+.email-failed { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.email-failed .note { color: var(--danger-fg); }
+
 </style>
 <style>
 /* Demo-only pieces: the Demo button, sample phrases, drawn streets, Scott's view. */
@@ -1235,13 +1269,13 @@ body.demo-voice-on .demo-fab { display: none; }
             <button id="house-address" class="address" type="button"></button>
             <p id="house-sub" class="house-sub"></p>
           </div>
-          <button id="directions" class="nosolicit directions hidden" type="button" aria-label="Directions to this house in Google Maps">
+          <button id="directions" class="mini directions hidden" type="button" aria-label="Directions to this house in Google Maps">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 21.2 12 12 21.2 2.8 12z" stroke-width="2" stroke-linejoin="round" fill="none"/><path d="M9 14.5v-2.2c0-.8.6-1.4 1.4-1.4h4.1M13 8.9l2 2-2 2" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
             <span>Directions</span>
           </button>
-          <button id="nosolicit" class="nosolicit" type="button" aria-pressed="false" aria-label="No soliciting sign: mark this house red">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke-width="2"/><path d="M6 6l12 12" stroke-width="2" stroke-linecap="round"/></svg>
-            <span>No<br>soliciting</span>
+          <button id="clear-dot" class="mini clear-dot hidden" type="button" aria-label="Clear this house's dot (a mis-tap)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke-width="2" stroke-dasharray="3.2 2.6"/></svg>
+            <span>Clear<br>dot</span>
           </button>
         </div>
         <div id="outcomes" class="outcomes">
@@ -1256,6 +1290,10 @@ body.demo-voice-on .demo-fab { display: none; }
           <button class="o o-yes" data-o="yes" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
             <span>Yes</span>
+          </button>
+          <button class="o o-nosolicit" data-o="nosolicit" type="button" aria-label="No soliciting sign">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke-width="2.2"/><path d="M6 6l12 12" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>No soliciting</span>
           </button>
         </div>
         <button id="drop-pin" class="big drop hidden" type="button">Drop a pin here</button>
@@ -1385,6 +1423,8 @@ body.demo-voice-on .demo-fab { display: none; }
     if (/overpass/.test(url) && window.__demo.overpass) return new Promise(function (res) { setTimeout(function () { res(json(window.__demo.overpass())); }, 600); }).then(function (r) { return r; });
     // The city/county address lists: the pretend neighbourhood has none.
     if (/\/rest\/services\/.*\/query\?/.test(url) && window.__demo.overpass) return json({ features: [] });
+    // Practice: the Gmail hookup pretends to send.
+    if (/^https:\/\/script\.google\.com\//.test(url) && window.__demo.overpass) return new Promise(function (res) { setTimeout(function () { res(json({ ok: true, to: 'you@gmail.com (practice: nothing sent)' })); }, 500); });
     if (/nominatim/.test(url) && window.__demo.reverse) {
       var m = url.match(/lat=([-\d.]+)&lon=([-\d.]+)/);
       return json(window.__demo.reverse(m ? +m[1] : 0, m ? +m[2] : 0));
@@ -1422,10 +1462,11 @@ var defs = {
 // Knock: one-tap (or zero-tap) door logging for one rep. Phases 1-5.
 const { $, el, uid, fmtAgo, fmtMoney, fmtPct, fmtDist, plural, b64urlEncode, b64urlDecode, csvCell, smsLink, mailLink } = __req("js/util.js");
 const { dist, inRing, bboxOf, areaM2, round6, lotCells, areaShape, Grid } = __req("js/geo.js");
-const { OUTCOMES, REASONS, NO_SOLICITING, FILTERS, isKnocked, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, restore, statusLine, leadStage } = __req("js/model.js");
+const { OUTCOMES, REASONS, FILTERS, isKnocked, isDoor, lastKnock, isNewOwner, houseLabel, passesFilter, applyKnock, knockMode, fixKnock, clearKnock, restore, statusLine, leadStage } = __req("js/model.js");
 const { S, grid, openDB, loadAll, putHouse, putHouses, removeHouse, putZone, removeZone, saveSettings, saveUi, saveCity, zoneAt, assignZones, wipeAll, exportData, importData, requestPersistence } = __req("js/store.js");
 const { overpassQuery, fetchOverpass, housesFromOverpass, otherBuildingsFromOverpass, mergeFresh } = __req("js/osm.js");
 const { fetchAddressPoints, combineWithAddresses, addressKey } = __req("js/addresses.js");
+const { GMAIL_SCRIPT, cleanHookUrl, newKey, postEmail, OfflineError } = __req("js/email.js");
 const { guessMapping, sampleValues, collectKeys, toFeatures, featuresToHouses, mergeImported } = __req("js/importer.js");
 const { analyzeTranscript, isCommand, learnPitch } = __req("js/analyze.js");
 const { VoiceEngine } = __req("js/voice.js");
@@ -1435,11 +1476,12 @@ const { estimateMinPerDoor } = __req("js/routing.js");
 const { loadBox, boxRing, covered, buildAreas } = __req("js/areas.js");
 
 // Shown in Settings. Keep in step with VERSION in sw.js ('knock-v' + this number).
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 const NAMPA = { lat: 43.5407, lng: -116.5635 };
 const NEAR_M = 35;          // a house this close counts as "the house I'm at"
 const LOCK_RELEASE_M = 70;  // a picked house stays picked until you walk this far away
+const AT_DOOR_M = 50;       // closer than this, a new dot on a later day counts as knocking again
 const SEG_KEEP_M = 30;      // a conversation stays with its house within this distance
 const DOT_ZOOM = 16;        // result dots show from this zoom in (zoomed out you see the red/green land)
 const HOUSE_DOT_ZOOM = 17;  // white dots for houses not knocked yet show from this zoom in
@@ -1481,7 +1523,11 @@ async function init() {
   if (!window.__knockNoTiles && S.ui.basemap === 'satellite') setBasemap('satellite', false);
   checkRun();
   setInterval(checkRun, 10000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRun(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkRun(); flushOutbox(); } });
+  // Emails to Scott that waited for signal go out as soon as there is some.
+  window.addEventListener('online', () => flushOutbox());
+  setInterval(() => { if ((S.ui.outbox || []).length && navigator.onLine !== false) flushOutbox(); }, 60000);
+  setTimeout(() => flushOutbox(), 1500);
   refreshPitch();
   renderCity();
   renderAll();
@@ -1878,7 +1924,8 @@ function pickCurrent() {
       const walkedOn = R.lock.loggedAt && dist(pos, R.lock.loggedAt) > 12;   // logged it, then left
       const wentFar = dist(pos, R.lock.origin) > LOCK_RELEASE_M && dist(pos, h) > NEAR_M;
       const nearer = grid.near(pos, NEAR_M)[0];                                  // standing at a different door
-      const elsewhere = dist(pos, R.lock.origin) > 20 && nearer && nearer[0].id !== h.id && nearer[1] + 10 < dist(pos, h);
+      // (GPS drifts indoors, so a jump no bigger than its accuracy isn't walking somewhere)
+      const elsewhere = dist(pos, R.lock.origin) > Math.max(20, Math.min(pos.acc || 0, 60)) && nearer && nearer[0].id !== h.id && nearer[1] + 10 < dist(pos, h);
       if (walkedOn || wentFar || elsewhere) R.lock = null;
       else return h.id;
     }
@@ -1912,10 +1959,12 @@ function lockTo(id) {
   renderBar();
 }
 
+/** Tapping a house's dot on the map picks it and opens its profile. */
 function onHouseTap(h) {
   if (R.drawing) return;
   lockTo(h.id);
   buzz(10);
+  openHouse(h);
 }
 
 // Addresses for houses the map has no number for (e.g. dropped pins). One lookup at a time.
@@ -1947,7 +1996,7 @@ async function queueGeocode(h) {
 function renderBar() {
   const h = currentHouse();
   $('#house-bar').classList.toggle('hidden', !!R.drawing);
-  const addr = $('#house-address'), sub = $('#house-sub'), nos = $('#nosolicit');
+  const addr = $('#house-address'), sub = $('#house-sub'), clr = $('#clear-dot');
   const outcomes = $('#outcomes'), drop = $('#drop-pin'), start = $('#start-zone'), next = $('#next');
 
   renderCityWarn();
@@ -1963,7 +2012,7 @@ function renderBar() {
     start.classList.toggle('next', pick);
     start.classList.toggle('closest', !pick); start.classList.toggle('start-alt', !pick);
     $('#start-draw').classList.toggle('hidden', pick || !!window.__knockDemo);
-    for (const x of [outcomes, drop, next, nos, $('#directions')]) x.classList.add('hidden');
+    for (const x of [outcomes, drop, next, clr, $('#directions')]) x.classList.add('hidden');
     start.classList.remove('hidden');
     $('#practice-start').classList.toggle('hidden', !!window.__knockDemo);
     return;
@@ -1979,16 +2028,15 @@ function renderBar() {
     let line = statusLine(h, fmtAgo);
     if (R.pos) { const d = dist(R.pos, h); if (d > 25) line += ' · ' + fmtDist(d) + ' away'; }
     sub.append(line);
-    outcomes.classList.remove('hidden'); nos.classList.remove('hidden');
+    outcomes.classList.remove('hidden');
+    clr.classList.toggle('hidden', !isKnocked(h));
     $('#directions').classList.toggle('hidden', !(R.pos && dist(R.pos, h) > MAPS_BUTTON_M));
-    const signed = h.outcome === 'no' && h.reason === NO_SOLICITING;
-    for (const b of outcomes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(h.outcome === b.dataset.o && !(signed && b.dataset.o === 'no')));
-    nos.setAttribute('aria-pressed', String(signed));
+    for (const b of outcomes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(h.outcome === b.dataset.o));
     drop.classList.add('hidden');
   } else {
     addr.textContent = R.pos ? 'No house here' : R.gpsError ? 'Location is off' : 'Finding your location…';
     sub.textContent = R.pos ? 'Tap a house on the map, or drop a pin where you stand.' : R.gpsError || 'Or tap a house on the map.';
-    outcomes.classList.add('hidden'); nos.classList.add('hidden'); $('#directions').classList.add('hidden');
+    outcomes.classList.add('hidden'); clr.classList.add('hidden'); $('#directions').classList.add('hidden');
     drop.classList.remove('hidden');
     drop.textContent = R.pos ? 'Drop a pin here' : 'Drop a pin at the map center';
   }
@@ -2004,7 +2052,7 @@ function runCounts(run) {
   const from = new Date(run.start).getTime();
   let doors = 0, answered = 0, yeses = 0;
   for (const h of S.houses.values()) for (const k of h.knocks || []) {
-    if (new Date(k.t).getTime() < from) continue;
+    if (new Date(k.t).getTime() < from || !isDoor(k.o)) continue;
     doors++; if (k.o !== 'no_answer') answered++; if (k.o === 'yes') yeses++;
   }
   return { doors, answered, yeses };
@@ -2275,30 +2323,60 @@ async function save(h) {
   catch { toast('Could not save. Is the phone out of storage?', { ms: 7000 }); }
 }
 
+/**
+ * Give a house a dot. A new knock, unless it's a change: the same day, or from away from the
+ * house (fixing dots on the map), the last knock is changed instead, so the stats change with it.
+ * Only at the door on a later day does it count as knocking again.
+ */
 async function logOutcome(o, opts = {}) {
   const h = opts.house || currentHouse();
-  if (!h) return;
-  let reason = opts.reason;
-  if (o === 'nosolicit') { o = 'no'; reason = NO_SOLICITING; } // a no-soliciting sign just makes the house red
+  if (!h || !OUTCOMES[o]) return;
+  const reason = opts.reason;
   const src = opts.src || 'tap';
+  const now = new Date();
+  const atDoor = !!(R.pos && dist(R.pos, h) <= AT_DOOR_M);
+  const mode = knockMode(h, now, atDoor);
+  const extra = { src, summary: opts.summary, transcript: opts.transcript, reason };
+  const prev = lastKnock(h);
+  const res = mode === 'fix' ? fixKnock(h, o, extra, now) : applyKnock(h, o, extra, now);
   if (R.lock && R.lock.id === h.id && R.pos) R.lock.loggedAt = { lat: R.pos.lat, lng: R.pos.lng };
-  const { before, knock } = applyKnock(h, o, { src, summary: opts.summary, transcript: opts.transcript, reason });
   if (opts.note) appendNote(h, opts.note);
   if (R.seg && R.seg.houseId === h.id && src === 'tap') {
-    R.seg.manualKnock = knock;
-    if (o === 'no_answer' || reason === NO_SOLICITING) { R.seg = null; R.segDoneFor = h.id; renderMic(); }
+    R.seg.manualKnock = res.knock;
+    if (o === 'no_answer' || o === 'nosolicit') { R.seg = null; R.segDoneFor = h.id; renderMic(); }
   }
+  if (res.same && !opts.note) { refreshHouseViews(); toast(`Already ${OUTCOMES[o].label} · ${houseLabel(h)}`, { ms: 2500 }); return res; }
   await save(h);
   buzz();
   refreshHouseViews();
-  const label = reason === NO_SOLICITING ? 'No soliciting' : OUTCOMES[o].label;
-  toast(`${label}${src === 'voice' ? ' (heard)' : ''} · ${houseLabel(h)}`, { action: 'Undo', onAction: () => undoTo(h, before) });
+  const label = OUTCOMES[o].label;
+  let msg;
+  if (mode === 'fix') msg = `Changed to ${label} · ${houseLabel(h)}${prev && !sameDayAs(prev.t, now) ? ` (the ${fmtDay(prev.t)} knock)` : ''}`;
+  else msg = `${label}${src === 'voice' ? ' (heard)' : ''} · ${houseLabel(h)}${h.knocks.length > 1 ? ` · knocked again (${ordinal(h.knocks.length)} time)` : ''}`;
+  toast(msg, { action: 'Undo', onAction: () => undoTo(h, res.before) });
+  return res;
 }
+
+/** The "nothing" dot: takes the last dot off a house (a mis-tap), back to how it was. */
+async function clearDot(h) {
+  if (!h || !isKnocked(h)) return;
+  const { before } = clearKnock(h);
+  if (R.seg && R.seg.houseId === h.id) { R.seg.manualKnock = null; }
+  await save(h);
+  buzz();
+  refreshHouseViews();
+  const back = h.outcome ? `back to ${OUTCOMES[h.outcome] ? OUTCOMES[h.outcome].label : 'knocked'} (${fmtDay(lastKnock(h).t)})` : 'not knocked';
+  toast(`Dot cleared · ${houseLabel(h)} · ${back}`, { action: 'Undo', onAction: () => undoTo(h, before) });
+}
+
+const sameDayAs = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const fmtDay = (iso) => (sameDayAs(iso, Date.now()) ? 'today' : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 async function undoTo(h, before) {
   restore(h, before);
   await save(h);
-  closeSheet();
+  if (R.sheetHouse === h.id) openHouse(h); else closeSheet();
   refreshHouseViews();
   toast('Undone');
 }
@@ -2899,7 +2977,8 @@ function renderLeads() {
   const rows = by[R.leadTab].map((h) => {
     const L_ = h.lead || {};
     const initials = (L_.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-    const when = h.result ? `${h.result.status === 'sold' ? 'Sold' : 'Not sold'} ${fmtAgo(h.result.at)}` : L_.sentAt ? `Sent ${fmtAgo(L_.sentAt)}` : `Said yes ${fmtAgo((lastKnock(h) || {}).t || Date.now())}`;
+    const mailed = L_.email ? (L_.email.state === 'sent' ? ' · emailed' : L_.email.state === 'waiting' ? ' · email waiting' : ' · email failed') : '';
+    const when = h.result ? `${h.result.status === 'sold' ? 'Sold' : 'Not sold'} ${fmtAgo(h.result.at)}` : L_.sentAt ? `Sent ${fmtAgo(L_.sentAt)}${mailed}` : `Said yes ${fmtAgo((lastKnock(h) || {}).t || Date.now())}`;
     return el('button', { class: 'lead', type: 'button', onclick: () => openHouse(h) },
       el('span', { class: 'avatar', 'aria-hidden': 'true', text: initials || '⌂' }),
       el('span', { class: 'lead-main' },
@@ -2933,6 +3012,19 @@ function openHouse(h) {
   const parts = [];
   const stage = leadStage(h);
 
+  // The dots: change this house's answer right here (or clear it after a mis-tap).
+  const pick = async (o) => {
+    if (o === 'clear') await clearDot(h); else await logOutcome(o, { house: h });
+    if (S.houses.has(h.id)) openHouse(h);
+  };
+  const dotBtn = (o, label, cls) => el('button', {
+    type: 'button', class: 'dot-pick-btn ' + cls, 'data-o': o, 'aria-pressed': String(o !== 'clear' && h.outcome === o),
+    disabled: o === 'clear' && !isKnocked(h), onclick: () => pick(o),
+  }, el('span', { class: 'dot-swatch', 'aria-hidden': 'true' }), el('span', { class: 'dot-label', text: label }));
+  parts.push(el('div', { class: 'dot-pick', role: 'group', 'aria-label': 'This house\'s dot' },
+    dotBtn('no_answer', 'No answer', 'd-no_answer'), dotBtn('no', 'No', 'd-no'), dotBtn('yes', 'Yes', 'd-yes'),
+    dotBtn('nosolicit', 'No soliciting', 'd-nosolicit'), dotBtn('clear', 'Clear', 'd-clear')));
+
   if (isLead) {
     const garage = el('div', { class: 'chips' }, ['1-car', '2-car', '3-car', '4-car'].map((g) => el('button', {
       type: 'button', text: g, 'aria-pressed': String(h.lead.garage === g),
@@ -2946,6 +3038,7 @@ function openHouse(h) {
     parts.push(el('div', { class: 'actions' },
       el('button', { class: 'btn primary', type: 'button', text: stage === 'to_send' ? 'Send to ' + (S.settings.scottName || 'Scott') : 'Send to ' + (S.settings.scottName || 'Scott') + ' again', onclick: () => sendLead(h) }),
       h.lead.phone ? el('a', { class: 'btn ghost', href: 'tel:' + h.lead.phone.replace(/[^\d+]/g, ''), text: 'Call ' + (h.lead.name || 'them') }) : null));
+    parts.push(emailStatusEl(h));
     if (stage !== 'to_send') {
       const amount = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Job amount, e.g. 2400', value: h.result && h.result.amount ? String(h.result.amount) : '', 'aria-label': 'Job amount' });
       const setResult = async (status) => {
@@ -2974,6 +3067,7 @@ function openHouse(h) {
   const hist = (h.knocks || []).slice().reverse().map((k) => el('div', { class: 'hist' },
     el('span', { class: 'dot', style: `background:${(OUTCOMES[k.o] || OUTCOMES.no_answer).color}` }),
     el('div', {}, el('strong', { text: `${(OUTCOMES[k.o] || OUTCOMES.no_answer).label} · ${new Date(k.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${k.src === 'voice' ? ' · heard' : ''}` }),
+      k.was && k.was !== k.o && OUTCOMES[k.was] ? el('p', { class: 'muted', text: `Changed from ${OUTCOMES[k.was].label}` }) : null,
       k.summary ? el('p', { text: k.summary }) : null)));
   if (hist.length) parts.push(el('details', {}, el('summary', { text: `Knock history (${hist.length})` }), ...hist));
 
@@ -2988,6 +3082,7 @@ function openHouse(h) {
   const title = isLead && h.lead.name ? h.lead.name : houseLabel(h);
   const sub = isLead ? `${h.lead.name ? houseLabel(h) + ' · ' : ''}${STAGES.find((x) => x.id === stage).label}` : statusLine(h, fmtAgo);
   openSheet(title, sub, ...parts);
+  R.sheetHouse = h.id;
 }
 
 function appBase() { return new URL('./', location.href).href; }
@@ -3009,6 +3104,8 @@ function leadMessage(h) {
   return lines.join('\n');
 }
 
+const leadSubject = (h) => `Epoxy lead: ${h.lead && h.lead.name ? h.lead.name + ', ' : ''}${houseLabel(h)}`;
+
 function sendLead(h) {
   const st = S.settings;
   if (!st.scottPhone && !st.scottEmail) {
@@ -3016,8 +3113,18 @@ function sendLead(h) {
     return;
   }
   const body = leadMessage(h);
-  const subject = `Epoxy lead: ${houseLabel(h)}`;
+  const subject = leadSubject(h);
   const mark = async () => { h.lead = h.lead || {}; h.lead.sentAt = new Date().toISOString(); await save(h); refreshHouseViews(); };
+  if (emailOn()) {
+    // Gmail is hooked up: the email goes by itself, and the text opens too if Scott has a mobile.
+    h.lead = h.lead || {};
+    h.lead.sentAt = new Date().toISOString();
+    queueLeadEmail(h);
+    refreshHouseViews();
+    if (st.scottPhone) openExternal(smsLink(st.scottPhone, body));
+    else { if (R.sheetHouse === h.id) openHouse(h); toast(`Emailing ${st.scottName || 'Scott'}…`); }
+    return;
+  }
   const viaText = () => { mark(); openExternal(smsLink(st.scottPhone, body)); };
   const viaMail = () => { mark(); openExternal(mailLink(st.scottEmail, subject, body)); };
   if (st.scottPhone && !st.scottEmail) return viaText();
@@ -3026,6 +3133,136 @@ function sendLead(h) {
     el('div', { class: 'actions' },
       el('button', { class: 'btn primary', type: 'button', text: 'Text', onclick: () => { closeSheet(); viaText(); } }),
       el('button', { class: 'btn ghost', type: 'button', text: 'Email', onclick: () => { closeSheet(); viaMail(); } })));
+}
+
+// ====================================================================
+// Email to Scott, sent by itself from the rep's Gmail (see js/email.js). Emails wait in an
+// outbox (saved on the phone) until they go, so no signal just means "later".
+// ====================================================================
+const emailOn = () => !!(S.settings.emailHook && S.settings.scottEmail);
+
+function queueLeadEmail(h) {
+  const st = S.settings;
+  const item = { id: uid('mail-'), houseId: h.id, to: st.scottEmail, subject: leadSubject(h), body: leadMessage(h), queuedAt: new Date().toISOString() };
+  S.ui.outbox = [...(S.ui.outbox || []), item];
+  h.lead = h.lead || {};
+  h.lead.email = { state: 'waiting', at: item.queuedAt, to: item.to };
+  const sending = flushOutbox({ fresh: item.id }); // starts the request right away, before Messages opens
+  saveUi(); save(h);
+  return sending;
+}
+
+async function flushOutbox({ fresh = null, retry = false } = {}) {
+  if (R.flushing) { R.flushAgain = true; return; }
+  const st = S.settings;
+  if (!st.emailHook || !(S.ui.outbox || []).length) return;
+  R.flushing = true;
+  try {
+    for (const item of (S.ui.outbox || []).slice()) {
+      if (item.failed && !retry && item.id !== fresh) continue; // a real error waits for "Try again"
+      const h = S.houses.get(item.houseId);
+      const setState = async (email) => { if (h) { h.lead = h.lead || {}; h.lead.email = email; await save(h); showEmailStatus(h); } };
+      try {
+        await postEmail(st.emailHook, { key: st.emailKey, id: item.id, to: item.to, subject: item.subject, body: item.body, name: st.repName ? `${st.repName} (Knock)` : 'Knock' });
+        S.ui.outbox = (S.ui.outbox || []).filter((x) => x.id !== item.id);
+        await saveUi();
+        await setState({ state: 'sent', at: new Date().toISOString(), to: item.to });
+        toast(`Emailed ${st.scottName || 'Scott'} · ${h ? houseLabel(h) : item.subject}`);
+      } catch (e) {
+        const offline = e instanceof OfflineError;
+        item.failed = !offline; item.error = offline ? null : e.message;
+        await saveUi();
+        await setState({ state: offline ? 'waiting' : 'failed', at: item.queuedAt, to: item.to, error: item.error });
+        if (item.id === fresh || retry) {
+          toast(offline ? `No signal. The email to ${st.scottName || 'Scott'} sends by itself when you have signal.` : `Email to ${st.scottName || 'Scott'} didn't send: ${e.message}`, { ms: 8000 });
+        }
+        if (offline) break; // no signal: the rest wait too
+      }
+    }
+  } finally {
+    R.flushing = false;
+  }
+  if (R.flushAgain) { R.flushAgain = false; return flushOutbox(); }
+}
+
+function emailStatusEl(h) {
+  const m = h.lead && h.lead.email;
+  if (!m) return el('p', { id: 'lead-email-status', class: 'note hidden' });
+  const who = S.settings.scottName || 'Scott';
+  if (m.state === 'sent') return el('p', { id: 'lead-email-status', class: 'note email-ok', text: `✓ Emailed to ${who} (${m.to}) ${fmtAgo(m.at)}` });
+  if (m.state === 'waiting') return el('p', { id: 'lead-email-status', class: 'note', text: `Email to ${who} is waiting for signal. It sends by itself.` });
+  return el('div', { id: 'lead-email-status', class: 'email-failed' },
+    el('p', { class: 'note', text: `Email to ${who} didn't send: ${m.error || 'unknown error'}` }),
+    el('button', { class: 'btn ghost small', type: 'button', text: 'Try again', onclick: () => flushOutbox({ retry: true }) }));
+}
+
+function showEmailStatus(h) {
+  const cur = $('#lead-email-status');
+  if (cur && R.sheetHouse === h.id) cur.replaceWith(emailStatusEl(h));
+  if (R.tab === 'leads') renderLeads();
+}
+
+function emailSection() {
+  const st = S.settings;
+  const who = st.scottName || 'Scott';
+  const waiting = (S.ui.outbox || []).length;
+  const on = !!st.emailHook;
+  return el('div', { class: 'section' }, el('h4', { text: `Email leads to ${who}` }),
+    el('p', { class: 'note', text: on
+      ? (st.scottEmail ? `On. Every lead you send ${who} is also emailed to ${st.scottEmail} from your Gmail, by itself.` : `Your Gmail is hooked up. Add ${who}'s email above so leads go to him.`)
+      : `Hook up your Gmail once, and every lead you send ${who} is also emailed to him by itself, from your Gmail. Free.` }),
+    waiting ? el('p', { class: 'note', text: `${plural(waiting, 'email', 'emails')} waiting to send.` }) : null,
+    el('div', { class: 'actions' }, on ? [
+      el('button', { class: 'btn ghost', type: 'button', text: 'Send me a test email', onclick: () => connectEmail(st.emailHook) }),
+      waiting ? el('button', { class: 'btn ghost', type: 'button', text: 'Send waiting emails now', onclick: () => flushOutbox({ retry: true }) }) : null,
+      el('button', { class: 'btn ghost', type: 'button', text: 'Unhook Gmail', onclick: async () => { st.emailHook = ''; await saveSettings(); closeSheet(); toast('Gmail unhooked. Leads go by text or your mail app again.'); } }),
+    ] : el('button', { class: 'btn primary', type: 'button', text: 'Hook up my Gmail', onclick: openEmailSetup })));
+}
+
+function openEmailSetup() {
+  const st = S.settings;
+  if (!st.emailKey) { st.emailKey = newKey(); saveSettings(); }
+  const url = el('input', { type: 'url', id: 'email-hook-url', placeholder: 'https://script.google.com/macros/s/…/exec', value: st.emailHook || '', 'aria-label': 'Web app URL', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const code = el('textarea', { class: 'code', readonly: true, 'aria-label': 'The code', text: GMAIL_SCRIPT });
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(GMAIL_SCRIPT); toast('Code copied. Now open Google Apps Script.'); }
+    catch { code.closest('details').open = true; code.focus(); code.select(); toast('Copy the selected code.'); }
+  };
+  const step = (n, text, ...extra) => el('li', {}, el('span', { class: 'step-n', text: n }), el('div', { class: 'step-body' }, el('p', { text }), ...extra));
+  openSheet('Hook up your Gmail', 'Once, about 2 minutes. Then every lead you send Scott is emailed to him from your Gmail, by itself.',
+    el('ol', { class: 'steps' },
+      step('1', 'Copy the code.', el('button', { class: 'btn primary small', type: 'button', text: 'Copy code', onclick: copy })),
+      step('2', 'Open Google Apps Script, signed in with your Gmail. Select everything in the editor and paste over it.',
+        el('button', { class: 'btn ghost small', type: 'button', text: 'Open Google Apps Script', onclick: () => openExternal('https://script.new', true) })),
+      step('3', 'Tap Deploy, then New deployment. Tap the gear next to "Select type" and pick Web app. Set "Who has access" to Anyone, then tap Deploy.'),
+      step('4', 'Tap Authorize access and pick your Gmail. Google warns the app isn\'t verified (it\'s your own script): tap Advanced, then "Go to Untitled project", then Allow.'),
+      step('5', 'Copy the Web app URL (it ends in /exec), paste it here and tap Connect.', url,
+        el('button', { class: 'btn primary', type: 'button', text: 'Connect and email me a test', onclick: () => connectEmail(url.value) }))),
+    el('details', {}, el('summary', { text: 'See the code' }), code),
+    el('p', { class: 'note', text: `Easier on a computer: open ${appBase()}email-setup.html there for steps 1 to 4, then paste the URL here. Only this phone's Knock can use your hookup.` }));
+}
+
+async function connectEmail(raw) {
+  const u = cleanHookUrl(raw);
+  if (!u) { toast('Paste the Web app URL. It starts with https://script.google.com and ends in /exec.', { ms: 7000 }); return false; }
+  const st = S.settings;
+  if (!st.emailKey) { st.emailKey = newKey(); await saveSettings(); }
+  toast('Connecting to your Gmail…', { ms: 30000 });
+  try {
+    const j = await postEmail(u, { key: st.emailKey, test: true, name: 'Knock', subject: 'Knock is hooked up to your Gmail',
+      body: `This is a test from Knock.
+
+Leads you send ${st.scottName || 'Scott'} are now emailed to ${st.scottEmail || 'him (add his email in Knock Settings)'} from this Gmail, by themselves.` });
+    st.emailHook = u;
+    await saveSettings();
+    closeSheet();
+    toast(`Hooked up. A test email went to ${j.to}.${st.scottEmail ? '' : ' Add Scott\'s email in Settings.'}`, { ms: 8000 });
+    flushOutbox({ retry: true });
+    return true;
+  } catch (e) {
+    toast(e instanceof OfflineError ? 'Couldn\'t reach Google. Try again with signal.' : e.message, { ms: 9000 });
+    return false;
+  }
 }
 
 // Scott's result comes back as a link: …/#result=<code>
@@ -3090,6 +3327,7 @@ function renderStats() {
   out.push(el('div', { class: 'card' },
     el('h2', { text: 'Your doors' }),
     el('p', { class: 'lede' }, 'You knocked ', el('b', { text: plural(st.knocks, 'door', 'doors') }), '. ', el('b', { text: st.opens.toLocaleString() }), ' answered and ', el('b', { text: st.yeses.toLocaleString() }), ' said yes.'),
+    st.signs ? el('p', { class: 'note', text: `Plus ${plural(st.signs, 'no-soliciting sign', 'no-soliciting signs')} skipped (black dots, not counted as doors).` }) : null,
     donut([
       { label: 'No answer', value: st.noAnswers, color: OUTCOMES.no_answer.color },
       { label: 'No', value: st.nos, color: OUTCOMES.no.color },
@@ -3233,6 +3471,7 @@ function openSettings() {
   openSheet('Settings', null,
     el('div', { class: 'section first' }, el('h4', { text: 'You' }), ...text('Your name', 'repName'), ...text('Your mobile (for Scott\'s replies)', 'repPhone', 'tel')),
     el('div', { class: 'section' }, el('h4', { text: 'Scott' }), ...text('Name', 'scottName'), ...text('Mobile', 'scottPhone', 'tel'), ...text('Email', 'scottEmail', 'email')),
+    emailSection(),
     el('div', { class: 'section' }, el('h4', { text: 'Knocking' }),
       el('label', { text: 'City you knock in' }), cityRow(),
       ...choice('Open Google Maps on Next', 'mapsOnNext', [['never', 'Never'], ['far', 'When far'], ['always', 'Every house']],
@@ -3441,6 +3680,7 @@ function switchTab(tab) {
 }
 
 function openSheet(title, sub, ...content) {
+  R.sheetHouse = null;
   const s = $('#sheet');
   s.replaceChildren(...[
     el('div', { class: 'sheet-head' }, el('h3', { id: 'sheet-title', text: title }), el('button', { class: 'sheet-close', type: 'button', 'aria-label': 'Close', text: '✕', onclick: closeSheet })),
@@ -3452,6 +3692,7 @@ function openSheet(title, sub, ...content) {
 }
 
 function closeSheet() {
+  R.sheetHouse = null;
   $('#sheet').classList.add('hidden');
   $('#backdrop').classList.add('hidden');
   const cb = R.onSheetClose; R.onSheetClose = null;
@@ -3506,7 +3747,7 @@ function bindUI() {
   $('#gear').addEventListener('click', openSettings);
   $('#filter-btn').addEventListener('click', openFilters);
   $('#run-pill').addEventListener('click', () => openRunSheet(false));
-  $('#nosolicit').addEventListener('click', () => { const now = Date.now(); if (now - R.lastTap < 350) return; R.lastTap = now; logOutcome('nosolicit'); });
+  $('#clear-dot').addEventListener('click', () => { const now = Date.now(); if (now - R.lastTap < 350) return; R.lastTap = now; clearDot(currentHouse()); });
   $('#mic').addEventListener('click', toggleVoice);
   if ($('#basemap')) $('#basemap').addEventListener('click', () => {
     const sat = S.ui.basemap !== 'satellite';
@@ -3530,7 +3771,8 @@ function bindUI() {
 
 // Hooks for automated tests, the demo and troubleshooting.
 window.__knock = {
-  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, tripAhead, migrateSettings, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, dropPin, createZone, loadZoneHouses, applyResultCode,
+  S, R, grid, setPos, inCity, setCity, openCityPicker, loadAround, startNeighborhoods, startClosest, quickStart, tripAhead, migrateSettings, hear: onHeard, goNext, nextCandidate, checkRun, startRun, logOutcome, clearDot, onHouseTap, dropPin, createZone, loadZoneHouses, applyResultCode,
+  sendLead, flushOutbox, connectEmail, openEmailSetup,
   renderAll, closeSegment, toggleVoice, openHouse, leadMessage,
   api: { putHouses, putZone, saveUi, saveSettings, wipeAll, assignZones, fitInitial, switchTab, toast, openSheet, closeSheet, el, refreshPitch, leavePractice },
 };
@@ -3885,8 +4127,8 @@ return { dist, inRing, areaShape, areaM2, centroid, bboxOf, round6, Grid, sunset
 // {
 //   id, lat, lng, address, approx?, parcelId?, zoneId, source: 'osm'|'county'|'pin',
 //   outline?: [[lat,lng],...], saleDate?, moved?, addrEdited?,
-//   outcome: null | 'no_answer' | 'no' | 'yes',            three colours: yellow, red, green
-//   knocks: [{ t, o, src: 'tap'|'voice', reason?, summary?, transcript? }],
+//   outcome: null | 'no_answer' | 'no' | 'yes' | 'nosolicit',   yellow, red, green, black
+//   knocks: [{ t, o, src: 'tap'|'voice', reason?, summary?, transcript?, fixed?, was? }],
 //   notes?, reason?, lead?: { name, phone, email, garage, measure, sentAt },
 //   result?: { status: 'sold'|'not_sold', amount?, at }
 // }
@@ -3895,10 +4137,14 @@ const OUTCOMES = {
   no_answer: { label: 'No answer', color: '#f0b400', name: 'Yellow' },
   no: { label: 'No', color: '#e03131', name: 'Red' },
   yes: { label: 'Yes', color: '#2b8a3e', name: 'Green' },
+  nosolicit: { label: 'No soliciting', color: '#343a40', name: 'Black' }, // a sign: not a door knocked
 };
 
-const NO_SOLICITING = 'No soliciting sign';
-const REASONS = ['Not interested', 'Too expensive', 'Renting', 'Already done', 'Just moved in', 'Moving soon', 'Do it myself', 'Bad time', NO_SOLICITING];
+/** Knocks that count as a door knocked (a no-soliciting sign doesn't). */
+const isDoor = (o) => o === 'no_answer' || o === 'no' || o === 'yes';
+
+const NO_SOLICITING = 'No soliciting sign'; // how older versions saved a sign (a "no" with this reason)
+const REASONS = ['Not interested', 'Too expensive', 'Renting', 'Already done', 'Just moved in', 'Moving soon', 'Do it myself', 'Bad time'];
 
 const FILTERS = [
   { id: 'all', label: 'Everything' },
@@ -3906,6 +4152,7 @@ const FILTERS = [
   { id: 'no_answer', label: 'No answer', color: OUTCOMES.no_answer.color },
   { id: 'no', label: 'No', color: OUTCOMES.no.color },
   { id: 'yes', label: 'Yes', color: OUTCOMES.yes.color },
+  { id: 'nosolicit', label: 'No soliciting', color: OUTCOMES.nosolicit.color },
   { id: 'old_yellow', label: 'No answer, worth another try', revisit: true },
   { id: 'old_red', label: 'Old nos, worth another try', revisit: true },
 ];
@@ -3913,19 +4160,52 @@ const FILTERS = [
 const NEW_OWNER_DAYS = 365;
 
 const isKnocked = (h) => !!(h.knocks && h.knocks.length);
+const sameDay = (a, b) => { const x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); };
 const lastKnock = (h) => (h.knocks && h.knocks.length ? h.knocks[h.knocks.length - 1] : null);
 
-/** Bring records saved by an older version up to date (follow-ups became "No answer"; sign flags became red). */
+/**
+ * Bring records saved by an older version up to date. Nothing is dropped: follow-ups became
+ * "No answer", and no-soliciting signs (saved as a "no" with that reason) became their own black dot.
+ */
 function normalizeHouse(h) {
   let changed = false;
-  for (const k of h.knocks || []) if (k.o === 'follow_up') { k.o = 'no_answer'; changed = true; }
+  for (const k of h.knocks || []) {
+    if (k.o === 'follow_up') { k.o = 'no_answer'; changed = true; }
+    if (k.o === 'no' && k.reason === NO_SOLICITING) { k.o = 'nosolicit'; delete k.reason; changed = true; }
+  }
   if (h.outcome === 'follow_up') { h.outcome = 'no_answer'; changed = true; }
-  if (h.sign && h.outcome !== 'no') {
-    h.knocks = [...(h.knocks || []), { t: new Date().toISOString(), o: 'no', src: 'tap', reason: NO_SOLICITING }];
-    h.outcome = 'no'; h.reason = NO_SOLICITING; changed = true;
+  if (h.outcome === 'no' && h.reason === NO_SOLICITING) { h.outcome = 'nosolicit'; h.reason = null; changed = true; }
+  if (h.sign && h.outcome !== 'nosolicit') {
+    h.knocks = [...(h.knocks || []), { t: new Date().toISOString(), o: 'nosolicit', src: 'tap' }];
+    h.outcome = 'nosolicit'; h.reason = null; changed = true;
   }
   for (const key of ['sign', 'followUpAt', 'maybe', 'pendingAppt']) if (key in h) { delete h[key]; changed = true; }
+  if (mergeSameDay(h)) changed = true;
   return changed;
+}
+
+/**
+ * One knock per house per day. Up to version 14, changing a dot added another knock, so the
+ * stats never changed. Those same-day knocks become one: the time of the first, the answer of
+ * the last (`was` keeps the first answer). The original knocks stay in `oldKnocks`.
+ */
+function mergeSameDay(h) {
+  const ks = h.knocks || [];
+  if (ks.length < 2 || ks.every((k, i) => !i || !sameDay(ks[i - 1].t, k.t))) return false;
+  if (!h.oldKnocks) h.oldKnocks = JSON.parse(JSON.stringify(ks));
+  const out = [];
+  for (const k of ks) {
+    const prev = out[out.length - 1];
+    if (!prev || !sameDay(prev.t, k.t)) { out.push({ ...k }); continue; }
+    const was = prev.was || prev.o;
+    const m = { ...prev, ...k, t: prev.t, fixed: k.t };
+    if (!k.reason) delete m.reason;
+    if (!k.summary && prev.summary) { m.summary = prev.summary; if (prev.transcript) m.transcript = prev.transcript; }
+    if (was !== m.o) m.was = was; else delete m.was;
+    out[out.length - 1] = m;
+  }
+  h.knocks = out;
+  return true;
 }
 
 function parseDate(v) {
@@ -3971,7 +4251,7 @@ function passesFilter(h, f, settings = {}, now = Date.now()) {
     }
     case 'old_red': {
       const k = lastKnock(h);
-      return h.outcome === 'no' && h.reason !== NO_SOLICITING && !!k && daysSince(k.t, now) >= (settings.redDays || 180);
+      return h.outcome === 'no' && !!k && daysSince(k.t, now) >= (settings.redDays || 180);
     }
     default: return h.outcome === f;
   }
@@ -3988,6 +4268,46 @@ function applyKnock(h, o, extra = {}, now = new Date()) {
   return { before, knock: k };
 }
 
+/**
+ * Changing a house's dot: does it fix the last knock, or is it a new knock?
+ * A new knock only when the rep is at the door on a later day (knocking again). The same day,
+ * or from anywhere else (fixing dots on the map), it changes the last knock, so the stats change too.
+ */
+function knockMode(h, now = new Date(), atDoor = true) {
+  const k = lastKnock(h);
+  if (!k) return 'new';
+  if (sameDay(k.t, now)) return 'fix';
+  return atDoor ? 'new' : 'fix';
+}
+
+/** Change the last knock to outcome o (keeps its time). `same` when nothing changed. */
+function fixKnock(h, o, extra = {}, now = new Date()) {
+  const before = snapshot(h);
+  const k = lastKnock(h);
+  const reason = o === 'no' ? extra.reason || (k.o === 'no' ? k.reason : null) || null : null;
+  if (k.o === o && (o !== 'no' || !extra.reason || extra.reason === k.reason)) return { before, knock: k, same: true };
+  if (!k.was) k.was = k.o;
+  k.o = o;
+  k.fixed = now.toISOString();
+  if (reason) k.reason = reason; else delete k.reason;
+  for (const key of ['summary', 'transcript']) if (extra[key]) k[key] = extra[key];
+  h.outcome = o;
+  h.reason = reason;
+  return { before, knock: k, same: false };
+}
+
+/** Take the last dot off (a mis-tap): the house goes back to how it was before it. */
+function clearKnock(h) {
+  const before = snapshot(h);
+  const knocks = (h.knocks || []).slice();
+  const removed = knocks.pop() || null;
+  h.knocks = knocks;
+  const k = knocks[knocks.length - 1];
+  h.outcome = k ? k.o : null;
+  h.reason = k && k.o === 'no' ? k.reason || null : null;
+  return { before, removed };
+}
+
 function snapshot(h) {
   return JSON.parse(JSON.stringify({ knocks: h.knocks || [], outcome: h.outcome || null, reason: h.reason || null, notes: h.notes || '' }));
 }
@@ -4000,7 +4320,7 @@ function statusLine(h, fmtAgo) {
   if (!k) return 'Not knocked yet';
   const n = h.knocks.length;
   let s = OUTCOMES[h.outcome] ? OUTCOMES[h.outcome].label : 'Knocked';
-  if (h.outcome === 'no' && h.reason) s += ' · ' + (h.reason === NO_SOLICITING ? 'no soliciting' : h.reason.toLowerCase());
+  if (h.outcome === 'no' && h.reason) s += ' · ' + h.reason.toLowerCase();
   s += ' · ' + fmtAgo(k.t);
   if (n > 1) s += ` · ${n} knocks`;
   return s;
@@ -4013,7 +4333,7 @@ function leadStage(h) {
   return 'to_send';
 }
 
-return { OUTCOMES, NO_SOLICITING, REASONS, FILTERS, NEW_OWNER_DAYS, isKnocked, lastKnock, normalizeHouse, parseDate, isNewOwner, houseLabel, daysSince, passesFilter, applyKnock, snapshot, restore, statusLine, leadStage };
+return { OUTCOMES, isDoor, NO_SOLICITING, REASONS, FILTERS, NEW_OWNER_DAYS, isKnocked, sameDay, lastKnock, normalizeHouse, parseDate, isNewOwner, houseLabel, daysSince, passesFilter, applyKnock, knockMode, fixKnock, clearKnock, snapshot, restore, statusLine, leadStage };
 },
 "js/store.js": function (__req) {
 // All data lives on the phone in IndexedDB. Nothing is sent anywhere unless the rep sends it.
@@ -4038,6 +4358,8 @@ const DEFAULT_SETTINGS = {
   redDays: 180,
   lastBackup: null,
   anyCity: false, // the rep chose to knock without city limits
+  emailHook: '', // the rep's Gmail hookup (a Google Apps Script web app address); '' = not hooked up
+  emailKey: '',  // ties that hookup to this phone's Knock
 };
 
 const S = {
@@ -4511,6 +4833,105 @@ function combineWithAddresses(mapHouses, points, { known = [], others = [], ring
 }
 
 return { ADDRESS_SOURCES, sourcesFor, addressQueryUrl, fetchAddressPoints, addressKey, combineWithAddresses };
+},
+"js/email.js": function (__req) {
+// Leads to Scott by email, sent by itself from the rep's own Gmail.
+// The rep pastes the small Google Apps Script below into their Google account once and deploys
+// it as a web app. Knock then posts each lead to that web app and Gmail sends it. No other
+// service sees the leads, and it's free (a Gmail account can send about 100 of these a day).
+
+/** A deployed Apps Script web app address (personal Gmail or a Google Workspace domain). */
+const HOOK_URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/\s]+|macros)\/s\/[\w-]+\/exec$/;
+
+function cleanHookUrl(s) {
+  const u = String(s || '').trim().replace(/[?#].*$/, '');
+  return HOOK_URL_RE.test(u) ? u : null;
+}
+
+const GMAIL_SCRIPT = `// Knock email hookup: emails the leads you send to Scott, from your own Gmail.
+// Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone.
+// Only your copy of Knock can use it (it locks to your phone's key the first time).
+function doPost(e) {
+  var out;
+  try {
+    var d = JSON.parse(e.postData.contents);
+    var props = PropertiesService.getScriptProperties();
+    var key = props.getProperty('KNOCK_KEY');
+    if (!d.key || String(d.key).length < 16) throw new Error('Missing key.');
+    if (!key) { props.setProperty('KNOCK_KEY', d.key); key = d.key; }
+    if (d.key !== key) throw new Error('This hookup belongs to another copy of Knock. In Apps Script, Project Settings, delete the KNOCK_KEY property, then connect again.');
+    var me = Session.getEffectiveUser().getEmail();
+    var to = d.test ? me : String(d.to || '').trim();
+    if (!/^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(to)) throw new Error('No valid email address to send to.');
+    // Each lead has an id, so a retry after a dropped connection never emails Scott twice.
+    var cache = CacheService.getScriptCache();
+    if (d.id && cache.get('sent-' + d.id)) return reply({ ok: true, to: to, again: true });
+    MailApp.sendEmail({
+      to: to,
+      subject: String(d.subject || 'From Knock').slice(0, 250),
+      body: String(d.body || ''),
+      name: String(d.name || 'Knock').slice(0, 80),
+      replyTo: me
+    });
+    if (d.id) cache.put('sent-' + d.id, '1', 21600);
+    out = { ok: true, to: to };
+  } catch (err) {
+    out = { ok: false, error: String((err && err.message) || err) };
+  }
+  return reply(out);
+}
+
+function reply(out) {
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService.createTextOutput('Knock email hookup is on. Paste this address into Knock.');
+}
+`;
+
+/** A random key that ties the hookup to this phone's copy of Knock. */
+function newKey() {
+  const b = new Uint8Array(18);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Raised when the phone couldn't reach Google at all (no signal): try again later. */
+class OfflineError extends Error {}
+
+/**
+ * Send one email through the hookup. Resolves to { ok, to } or throws: OfflineError when
+ * Google couldn't be reached, a plain Error with the reason otherwise.
+ */
+async function postEmail(url, payload, { fetchImpl = (...a) => fetch(...a), timeoutMs = 25000 } = {}) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl && setTimeout(() => ctrl.abort(), timeoutMs);
+  let res;
+  // A plain-text body keeps this a "simple" request, which Apps Script answers without a preflight.
+  const go = (keepalive) => fetchImpl(url, { method: 'POST', body: JSON.stringify(payload), redirect: 'follow', ...(keepalive ? { keepalive: true } : {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+  try {
+    // keepalive lets it finish even if the phone switches to Messages right after. Some browsers
+    // refuse keepalive with a redirect, so it's tried once more without (the id stops doubles).
+    try { res = await go(true); } catch (e) {
+      if ((ctrl && ctrl.signal.aborted) || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e;
+      res = await go(false);
+    }
+  } catch (e) {
+    throw new OfflineError('No signal');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(res.status === 404 ? 'That hookup address wasn\'t found. Copy the Web app URL again.' : `Google answered ${res.status}. Try again in a bit.`);
+  let j;
+  try { j = await res.json(); } catch {
+    throw new Error('Google asked for a sign-in. In the deployment, set "Who has access" to Anyone.');
+  }
+  if (!j || !j.ok) throw new Error((j && j.error) || 'Gmail didn\'t send it.');
+  return j;
+}
+
+return { HOOK_URL_RE, cleanHookUrl, GMAIL_SCRIPT, newKey, OfflineError, postEmail };
 },
 "js/importer.js": function (__req) {
 // Imports a county parcel or address file (GeoJSON, or a zipped shapefile).
@@ -4992,6 +5413,7 @@ return { VoiceEngine };
 // Phase 5: numbers for the Stats tab. Pure functions over the house records.
 const { sunsetAt } = __req("js/geo.js");
 const { sessions } = __req("js/routing.js");
+const { isDoor } = __req("js/model.js");
 
 const RANGES = [
   { id: 'today', label: 'Today' },
@@ -5027,6 +5449,7 @@ function computeStats(houses, zones, { from = 0, now = new Date(), lat = 43.54, 
     return (dusk && d >= dusk) || d.getHours() < 6;
   };
 
+  let signs = 0;
   let knocks = 0, opens = 0, yeses = 0, closes = 0, revenue = 0, darkKnocks = 0, darkOpens = 0, dayKnocks = 0, dayOpens = 0;
   const hours = Array.from({ length: 24 }, (_, h) => ({ key: h, knocks: 0, opens: 0, yeses: 0 }));
   const days = Array.from({ length: 7 }, (_, d) => ({ key: d, label: DAY_NAMES[d], knocks: 0, opens: 0, yeses: 0 }));
@@ -5042,6 +5465,7 @@ function computeStats(houses, zones, { from = 0, now = new Date(), lat = 43.54, 
     for (const k of h.knocks || []) {
       const d = new Date(k.t);
       const t = d.getTime();
+      if (!isDoor(k.o)) { if (k.o === 'nosolicit' && inRange(t)) signs++; continue; } // a sign isn't a door
       if (k.o === 'no') sawNo = k;
       if (k.o === 'yes' && sawNo && inRange(t)) {
         turnarounds.push({ id: h.id, address: h.address || h.approx || 'Address unknown', noAt: sawNo.t, noReason: sawNo.reason || h.reason || null, yesAt: k.t, said: k.transcript || k.summary || '' });
@@ -5083,7 +5507,7 @@ function computeStats(houses, zones, { from = 0, now = new Date(), lat = 43.54, 
   const best = trusted.length ? trusted.reduce((a, b) => (b.opens / b.knocks > a.opens / a.knocks ? b : a)) : null;
 
   return {
-    knocks, opens, yeses, closes, revenue,
+    knocks, opens, yeses, closes, revenue, signs,
     noAnswers: knocks - opens,
     nos: opens - yeses,
     doorsPerYes: yeses ? knocks / yeses : null,
@@ -5666,8 +6090,8 @@ async function seed() {
   knock(turn, day(-4, 17, 35), 'yes', true, { lines: [PITCH, "We talked it over since you came by. What would it cost for the two car if we did it this spring?", "OK, let's set something up"] });
   turn.lead = { name: 'Casey Morgan', phone: '208-555-0119', garage: '2-car', measure: '' };
 
-  // No-soliciting signs are simply red.
-  for (const [h, d] of [[walk[12], -13], [walk[26], -7]]) { h.knocks = []; h.notes = ''; knock(h, day(d, 16, 40), 'no', false, { reason: 'No soliciting sign' }); }
+  // No-soliciting signs: their own black dot.
+  for (const [h, d] of [[walk[12], -13], [walk[26], -7]]) { h.knocks = []; h.notes = ''; knock(h, day(d, 16, 40), 'nosolicit', false); }
 
   // New owners (from county sale dates).
   const saleIn = (days) => day(-days, 12, 0).toISOString().slice(0, 10);

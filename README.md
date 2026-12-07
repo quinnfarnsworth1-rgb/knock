@@ -51,8 +51,11 @@ Want to try everything before you go out? Open **Settings → Practise on a pret
    | No answer | yellow | knocked, nobody came |
    | No | red | answered, said no |
    | Yes | green | wants a quote |
+   | No soliciting | black | a sign on the door (not counted as a door knocked) |
 
-   A no-soliciting sign? Tap the small **No soliciting** button next to the address: the house goes red with that reason. Every tap can be undone from the message that appears at the top.
+   Tapped the wrong one? Tap the right dot: the same day (or from anywhere but that door) it **changes** that knock, so your stats change too. Only at the door on a later day does a dot count as knocking again. **Clear dot** (next to the address) takes the dot off a mis-tap. Every tap can also be undone from the message at the top.
+
+   Tap any dot on the map to open that house's profile: its dots (change or clear it there), address, why they said no, notes, the lead details for a yes, and its knock history.
 6. Tap **Next**. It picks the nearest house you haven't knocked (new homeowners ★ first) and stays in the app: a solid line on the map goes from you to that house, and a dotted line shows the next few houses after it. During a run, a light-blue line shows where you've walked. When the house is over 500 ft away, a **Directions** button shows by its address (one tap to Google Maps), and if it's over ¼ mile, Next opens Google Maps by itself (driving directions past ½ mile). Change this in Settings, "Open Google Maps on Next": Never / When far / Every house.
 
 Wrong house? Tap the right one on the map, or drag the pin. No house in the data, as in new builds? The bar says **No house here**. Tap **Drop pin here**, or say "drop pin".
@@ -81,6 +84,8 @@ You can change the keywords in Settings. The app never speaks.
 ## Leads and Scott (Phase 3)
 
 **Leads** sorts your yeses by where they stand: **To send**, **With Scott**, **Sold**, **Not sold**. Tap one to add the name, phone, email, garage size and measurements, then tap **Send to Scott ➤**. It opens a text (or an email) with everything filled in, plus a link.
+
+**Email Scott automatically:** Settings → **Hook up my Gmail** (once, about 2 minutes: paste a small script into Google Apps Script and deploy it). After that, every lead you send Scott is also emailed to his saved email from your Gmail, by itself. With no signal it waits on the phone and goes when signal comes back. Easier on a computer: open `email-setup.html` there.
 
 Scott taps the link, chooses **Sold** (with the amount) or **Not sold**, and taps the button that texts the result back to you. Tap the link in that text and the lead updates. No accounts are involved anywhere.
 
@@ -125,6 +130,7 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 | `js/geo.js` | Distances, polygons, per-house lots, spatial index, sunset times |
 | `js/osm.js` | Loads houses from OpenStreetMap (Overpass) |
 | `js/addresses.js` | City of Nampa / Ada County address lists, merged with the map's houses |
+| `js/email.js`, `email-setup.html` | Gmail hookup: the Apps Script the rep deploys, and sending leads through it |
 | `js/importer.js` | County GeoJSON or shapefile import |
 | `js/analyze.js` | Voice transcript → outcome, reason for no, summary |
 | `js/voice.js` | Browser speech recognition wrapper |
@@ -135,8 +141,8 @@ Offline: once the app has loaded, it opens and logs doors with no signal. Map ti
 
 Tests:
 ```
-npm test            # 27 logic tests (Node 18+)
-npm run e2e         # 198 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
+npm test            # 31 logic tests (Node 18+)
+npm run e2e         # 226 checks in a phone-sized Chrome (needs Playwright); screenshots go to tests/screens/
 npm run serve       # local preview at http://localhost:8080
 npm run demo        # the clickable demo with a sample neighbourhood: open http://localhost:8081/demo/
                     # (or just double-click demo/knock-demo-standalone.html: the same demo in one file)

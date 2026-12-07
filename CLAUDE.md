@@ -6,8 +6,8 @@ Door-knocking app for one rep selling epoxy garage floors in Nampa, Idaho. Yeses
 ```
 npm run setup      # once: installs Playwright and its Chromium
 npm run serve      # http://localhost:8080
-npm test           # 27 logic tests
-npm run e2e        # 198 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
+npm test           # 31 logic tests
+npm run e2e        # 226 checks in a phone-sized Chromium (fake GPS, mic and map service, no internet needed)
 npm run demo       # rebuilds the demo and serves it: open http://localhost:8081/demo/
 ```
 The build also writes `demo/knock-demo-standalone.html`. It's the whole demo in one file (the modules are packed by a small packer in `demo/build.mjs`), so it opens with a double-click and no server. Keep imports in the simple form `import { a, b } from './x.js';`, or the packer stops with an error.
@@ -22,8 +22,11 @@ Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages le
 - Keep messages short and plain. The owner often reads on an iPhone.
 
 ## Decisions the owner has made (keep them)
-- **Three colours only:** no answer = yellow `#f0b400`, no = red `#e03131`, yes = green `#2b8a3e`. Return appointments and follow-ups were removed on purpose ("we can add it later"). "Come back later" from voice counts as no answer.
-- **No-soliciting sign** turns the house red: outcome `no`, reason `No soliciting sign`. There's no separate flag.
+- **Four dots:** no answer = yellow `#f0b400`, no = red `#e03131`, yes = green `#2b8a3e`, no soliciting = black `#343a40` (2026-12-07: the owner asked for a no-soliciting dot). Return appointments and follow-ups were removed on purpose ("we can add it later"). "Come back later" from voice counts as no answer.
+- **No-soliciting sign** is its own outcome `nosolicit` (4th button in the row): a black dot, not a door knocked (`isDoor()`; Stats shows "Plus N no-soliciting signs skipped"), never suggested again. Up to v14 it was saved as `no` + reason `No soliciting sign`; `normalizeHouse` converts those.
+- **Changing a dot changes the data** (owner: "I changed a bunch of dots but the data didn't change"; v14 added a knock per tap). `knockMode`: the same day, or away from the house (over `AT_DOOR_M` 50 m, e.g. fixing dots on the couch), a different dot fixes the last knock (`fixKnock`: keeps its time, sets `was`/`fixed`); the same dot again adds nothing; only at the door on a later day is it a new knock. Same-day doubles saved by v14 were folded into one knock on upgrade (`mergeSameDay`; originals kept in `h.oldKnocks`).
+- **Clear dot** (the "nothing" dot, by the address and in the profile): `clearKnock` removes the last knock, back to the house's previous dot or not knocked. Undo in the toast.
+- **Tapping a dot on the map opens the house profile** (`onHouseTap` → `openHouse`), with the five dot buttons at the top; the sheet re-renders when one is tapped.
 - **Map:** every house gets its own patch of land (Voronoi cell inside the zone). It's green until knocked and red once knocked (whatever the answer), so the red spreads as the rep works. The dot shows the outcome colour. Keep the dots tidy.
 - **Next** goes to the closest unknocked house and works street by street. When a zone is done it moves to the closest next zone. It must never jump to a random house. New owners (★) get only a 10 m bonus.
 - **City limits:** the owner may only knock inside one city (Nampa). The first step is "Pick your city"; outside the limits the map is shaded, houses don't load, Next never goes there, white to-knock dots aren't drawn, and a red "Outside <city> city limits" pill shows. County pockets (holes) count as outside. "Knock anywhere" turns it off (`settings.anyCity`).
@@ -40,6 +43,7 @@ Updates: the new service worker installs with `cache: 'reload'` (GitHub Pages le
   6. reasons for no
 
   The owner does not want an answer rate.
+- **Email to Scott, automatic** (owner: "hook up my email ... every time I send to Scott it automatically sends to his email"). The rep deploys `GMAIL_SCRIPT` (`js/email.js`) as a Google Apps Script web app from their own Gmail (Execute as me, access Anyone); Settings → Hook up my Gmail walks through it (`email-setup.html` is the same for a computer) and stores `settings.emailHook` + `settings.emailKey` (the script locks to the first key it sees). With a hookup and Scott's email, Send to Scott queues an email in `S.ui.outbox` and still opens the text. The outbox retries on `online`, on opening the app and every minute; a real error waits for "Try again". Each email has an id the script remembers for 6 h, so retries never double. Status shows on the lead (`h.lead.email`). Can't be tested against real Google from the cloud container; e2e mocks `script.google.com`.
 - Design: clean, modern, easy to use one-handed. The owner disliked "blocky, 2005" looks and busy screens. Colours are tokens in `styles.css`, with a dark mode.
 - The owner uses an **iPhone**. Test layouts at phone width.
 
@@ -79,6 +83,7 @@ Practice and every demo build store their data in the `knock-practice` IndexedDB
 - `js/geo.js`: lots, distances, city-limit test (`areaShape`)
 - `js/areas.js`: ready-made neighborhoods (grid squares, names, load boxes)
 - `js/addresses.js`: City of Nampa / Ada County address points, and merging them with map houses
+- `js/email.js`, `email-setup.html`: the Gmail hookup (Apps Script code, sending)
 - `js/stats.js`, `js/charts.js`: stats and charts
 - `js/analyze.js`, `js/voice.js`: hands-free voice
 - `scott.html`: Scott's Sold / Not sold page

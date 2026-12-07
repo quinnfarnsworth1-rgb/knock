@@ -10,7 +10,8 @@ import { computeStats, rangeStart, forecast } from '../js/stats.js';
 import { housesFromOverpass, otherBuildingsFromOverpass, mergeFresh } from '../js/osm.js';
 import { ADDRESS_SOURCES, addressKey, addressQueryUrl, sourcesFor, fetchAddressPoints, combineWithAddresses } from '../js/addresses.js';
 import { guessMapping, featuresToHouses, mergeImported, titleCase, toFeatures } from '../js/importer.js';
-import { applyKnock, restore, passesFilter, isNewOwner, houseLabel, parseDate, normalizeHouse, leadStage, NO_SOLICITING } from '../js/model.js';
+import { applyKnock, restore, passesFilter, isNewOwner, houseLabel, parseDate, normalizeHouse, leadStage, NO_SOLICITING, knockMode, fixKnock, clearKnock, isDoor } from '../js/model.js';
+import { cleanHookUrl, postEmail, OfflineError, GMAIL_SCRIPT } from '../js/email.js';
 import { b64urlEncode, b64urlDecode, calendarLink, smsLink, fmtWhen } from '../js/util.js';
 
 const M_LAT = 1 / 111320, M_LNG = 1 / (111320 * Math.cos(43.56 * Math.PI / 180));
@@ -182,9 +183,10 @@ test('knock, undo, filters, new owner', () => {
   assert.ok(passesFilter(h, 'old_yellow', { yellowDays: 14 }));
   assert.ok(!passesFilter(h, 'old_yellow', { yellowDays: 30 }));
   assert.ok(passesFilter(h, 'no_answer') && !passesFilter(h, 'unknocked'));
-  applyKnock(h, 'no', { reason: NO_SOLICITING });
-  assert.equal(h.reason, NO_SOLICITING);
-  assert.ok(!passesFilter({ ...h, knocks: [{ t: '2020-01-01T00:00:00Z', o: 'no' }] }, 'old_red', { redDays: 180 }), 'no-soliciting houses are never suggested again');
+  applyKnock(h, 'nosolicit', {});
+  assert.equal(h.outcome, 'nosolicit');
+  assert.ok(passesFilter(h, 'nosolicit'));
+  assert.ok(!passesFilter({ ...h, knocks: [{ t: '2020-01-01T00:00:00Z', o: 'nosolicit' }] }, 'old_red', { redDays: 180 }), 'no-soliciting houses are never suggested again');
   restore(h, before);
   assert.equal(h.outcome, null);
   assert.equal(h.knocks.length, 0);
@@ -347,8 +349,14 @@ test('old records upgrade to three colours', () => {
   assert.ok(!('followUpAt' in h) && !('maybe' in h) && !('pendingAppt' in h) && !('sign' in h));
   const s = { id: 'y', outcome: null, knocks: [], sign: true };
   normalizeHouse(s);
-  assert.equal(s.outcome, 'no');
-  assert.equal(s.reason, NO_SOLICITING);
+  assert.equal(s.outcome, 'nosolicit');
+  assert.equal(s.reason, null);
+  // Signs saved by versions up to 14 (a "no" with the sign reason) become the black dot; nothing else changes.
+  const v14 = { id: 'v', outcome: 'no', reason: NO_SOLICITING, notes: 'dog', knocks: [{ t: '2026-12-03T01:00:00Z', o: 'no_answer', src: 'tap' }, { t: '2026-12-04T01:00:00Z', o: 'no', src: 'tap', reason: NO_SOLICITING }] };
+  assert.ok(normalizeHouse(v14));
+  assert.deepEqual(v14, { id: 'v', outcome: 'nosolicit', reason: null, notes: 'dog', knocks: [{ t: '2026-12-03T01:00:00Z', o: 'no_answer', src: 'tap' }, { t: '2026-12-04T01:00:00Z', o: 'nosolicit', src: 'tap' }] });
+  const plainNo = { id: 'n', outcome: 'no', reason: 'Renting', knocks: [{ t: '2026-12-04T01:00:00Z', o: 'no', reason: 'Renting' }] };
+  assert.ok(!normalizeHouse(plainNo), 'other nos are left alone');
   assert.ok(!normalizeHouse({ id: 'z', outcome: 'yes', knocks: [{ o: 'yes' }] }), 'up-to-date records are left alone');
 });
 
@@ -446,4 +454,94 @@ test('address list: pages through big areas and survives one source failing', as
   assert.equal(calls.filter((u) => u.includes('utility')).length, 2);
   await assert.rejects(fetchAddressPoints(box, { fetchImpl: async () => { throw new Error('offline'); } }));
   assert.equal(await fetchAddressPoints(loadBox(43.0, -117.5), { fetchImpl: fake }), null);
+});
+
+// ---------- changing dots ----------
+test('changing a dot: same day or away from the house fixes the knock; at the door later is a new knock', () => {
+  const day1 = new Date(2026, 11, 3, 17, 0), later1 = new Date(2026, 11, 3, 19, 30), day2 = new Date(2026, 11, 5, 17, 0);
+  const h = { id: 'h', knocks: [], outcome: null };
+  assert.equal(knockMode(h, day1, true), 'new');
+  applyKnock(h, 'no_answer', {}, day1);
+  assert.equal(knockMode(h, later1, true), 'fix', 'the same day it is a change');
+  assert.equal(knockMode(h, day2, false), 'fix', 'from the couch it is a change');
+  assert.equal(knockMode(h, day2, true), 'new', 'at the door on a later day it is knocking again');
+  const r = fixKnock(h, 'no', { reason: 'Renting' }, later1);
+  assert.ok(!r.same);
+  assert.equal(h.knocks.length, 1);
+  assert.deepEqual([h.outcome, h.reason, h.knocks[0].o, h.knocks[0].reason, h.knocks[0].was, h.knocks[0].t], ['no', 'Renting', 'no', 'Renting', 'no_answer', day1.toISOString()]);
+  assert.ok(fixKnock(h, 'no', {}, later1).same, 'the same dot again changes nothing');
+  fixKnock(h, 'yes', {}, later1);
+  assert.deepEqual([h.outcome, h.reason, h.knocks[0].reason], ['yes', null, undefined]);
+  // Stats follow the change: one door, a yes.
+  const st = computeStats([h], [], { from: 0, now: new Date(2026, 11, 6) });
+  assert.deepEqual([st.knocks, st.yeses, st.noAnswers, st.nos], [1, 1, 0, 0]);
+  // Undo puts it back.
+  const r2 = fixKnock(h, 'no_answer', {}, later1);
+  restore(h, r2.before);
+  assert.equal(h.outcome, 'yes');
+});
+
+test('clear dot takes the last dot off; signs are not doors', () => {
+  const h = { id: 'h', knocks: [], outcome: null };
+  applyKnock(h, 'no_answer', {}, new Date(2026, 11, 3, 17));
+  applyKnock(h, 'no', { reason: 'Renting' }, new Date(2026, 11, 5, 17));
+  let r = clearKnock(h);
+  assert.equal(r.removed.o, 'no');
+  assert.deepEqual([h.outcome, h.reason, h.knocks.length], ['no_answer', null, 1]);
+  clearKnock(h);
+  assert.deepEqual([h.outcome, h.knocks.length], [null, 0]);
+  restore(h, r.before);
+  assert.deepEqual([h.outcome, h.reason, h.knocks.length], ['no', 'Renting', 2]);
+  assert.ok(isDoor('no_answer') && isDoor('no') && isDoor('yes') && !isDoor('nosolicit'));
+  const sign = { id: 's', knocks: [{ t: new Date(2026, 11, 5, 17).toISOString(), o: 'nosolicit' }], outcome: 'nosolicit' };
+  const st = computeStats([h, sign], [], { from: 0, now: new Date(2026, 11, 6) });
+  assert.deepEqual([st.knocks, st.signs, st.nos, st.noAnswers], [2, 1, 1, 1]);
+  assert.ok(!st.reasons.some((x) => /soliciting/i.test(x.label)), 'signs are not a reason for no');
+});
+
+// ---------- Gmail hookup ----------
+test('gmail hookup: address check, sending, no signal, sign-in page', async () => {
+  assert.equal(cleanHookUrl(' https://script.google.com/macros/s/AKfy_c-1/exec '), 'https://script.google.com/macros/s/AKfy_c-1/exec');
+  assert.equal(cleanHookUrl('https://script.google.com/a/macros/acme.com/s/AKfy/exec?x=1'), 'https://script.google.com/a/macros/acme.com/s/AKfy/exec');
+  assert.equal(cleanHookUrl('https://script.google.com/macros/s/AKfy/dev'), null);
+  assert.equal(cleanHookUrl('https://example.com/macros/s/AKfy/exec'), null);
+  assert.doesNotThrow(() => new Function(GMAIL_SCRIPT), 'the Apps Script code parses');
+  assert.match(GMAIL_SCRIPT, /function doPost\(e\)/);
+  assert.match(GMAIL_SCRIPT, /MailApp\.sendEmail/);
+  const seen = [];
+  const ok = async (url, init) => { seen.push([url, init]); return new Response(JSON.stringify({ ok: true, to: 'scott@example.com' }), { status: 200 }); };
+  const j = await postEmail('https://script.google.com/macros/s/A/exec', { key: 'k'.repeat(20), id: 'mail-1', to: 'scott@example.com', subject: 's', body: 'b' }, { fetchImpl: ok });
+  assert.equal(j.to, 'scott@example.com');
+  assert.equal(seen[0][1].method, 'POST');
+  assert.equal(typeof seen[0][1].body, 'string', 'a plain-text body (no preflight)');
+  assert.equal(JSON.parse(seen[0][1].body).id, 'mail-1');
+  await assert.rejects(postEmail('u', {}, { fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), OfflineError);
+  let calls = 0;
+  const keepaliveRefused = async (url, init) => { calls++; if (init.keepalive) throw new TypeError('keepalive'); return new Response('{"ok":true,"to":"a@b.co"}'); };
+  assert.equal((await postEmail('u', {}, { fetchImpl: keepaliveRefused })).to, 'a@b.co');
+  assert.equal(calls, 2, 'tried again without keepalive');
+  await assert.rejects(postEmail('u', {}, { fetchImpl: async () => new Response('<html>Sign in</html>', { status: 200 }) }), /Anyone/);
+  await assert.rejects(postEmail('u', {}, { fetchImpl: async () => new Response('{"ok":false,"error":"Bad key"}') }), /Bad key/);
+});
+
+test('dots changed in version 14 (extra knocks the same day) become one knock; originals kept', () => {
+  const t = (d, h, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+  const h = { id: 'm', outcome: 'yes', reason: null, knocks: [
+    { t: t(3, 17), o: 'no_answer', src: 'tap' },
+    { t: t(4, 17), o: 'no', src: 'voice', reason: 'Renting', summary: 'Renting', transcript: 'we rent' },
+    { t: t(4, 17, 5), o: 'no_answer', src: 'tap' },
+    { t: t(4, 19), o: 'yes', src: 'tap' },
+  ] };
+  const orig = JSON.parse(JSON.stringify(h.knocks));
+  assert.ok(normalizeHouse(h));
+  assert.deepEqual(h.oldKnocks, orig, 'the original knocks are kept');
+  assert.equal(h.knocks.length, 2);
+  assert.deepEqual(h.knocks[0], orig[0]);
+  assert.deepEqual(h.knocks[1], { t: t(4, 17), o: 'yes', src: 'tap', fixed: t(4, 19), was: 'no', summary: 'Renting', transcript: 'we rent' });
+  assert.equal(h.outcome, 'yes');
+  assert.ok(!normalizeHouse(h), 'runs once');
+  const st = computeStats([h], [], { from: 0, now: new Date(2026, 11, 6) });
+  assert.deepEqual([st.knocks, st.yeses, st.nos, st.noAnswers], [2, 1, 0, 1]);
+  const twoDays = { id: 'd', outcome: 'no', knocks: [{ t: t(3, 17), o: 'no_answer' }, { t: t(5, 17), o: 'no' }] };
+  assert.ok(!normalizeHouse(twoDays) && !twoDays.oldKnocks, 'knocks on different days are left alone');
 });

@@ -53,6 +53,7 @@ const byAddr = (a) => HOMES.find((h) => h.addr === a);
 const FAKE_ADDR = { points: [] }; // what the fake City of Nampa address list returns
 const addrPoint = (x, y, a) => { const p = at(x, y); return { attributes: { SiteAddres: a }, geometry: { x: p.lng, y: p.lat } }; };
 const homeId = (a) => 'osm-w' + byAddr(a).id;
+const MAIL = { mode: 'ok', sent: [] }; // what the fake Gmail hookup received
 
 // ---------- test helpers ----------
 const results = [];
@@ -109,6 +110,13 @@ async function mocks(context, tilePng) {
   for (const host of ['https://utility.arcgis.com/**', 'https://services2.arcgis.com/**']) {
     await context.route(host, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: /utility/.test(r.request().url()) ? FAKE_ADDR.points : [] }) }));
   }
+  // The rep's Gmail hookup (a Google Apps Script web app): records what Knock sends.
+  await context.route('https://script.google.com/**', async (r) => {
+    if (MAIL.mode === 'offline') return r.abort('internetdisconnected');
+    const body = JSON.parse(r.request().postData() || '{}');
+    MAIL.sent.push(body);
+    await r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ ok: true, to: body.test ? 'rep@example.com' : body.to }) });
+  });
   await context.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ address: { house_number: '330', road: 'W Elm St' } }) }));
 }
 
@@ -229,14 +237,36 @@ function watchErrors(p) {
     await tapOutcome('no');
     check('No is logged (red)', (await house(homeId('103 W Elm St'))).outcome === 'no');
 
-    // No-soliciting sign: one tap makes the house red
-    await gps(50, 20);
+    // Changing a dot the same day changes that knock (so the stats change), it doesn't add a door
+    await tapOutcome('yes');
+    let h103 = await house(homeId('103 W Elm St'));
+    check('Changing a dot changes that knock instead of adding a door', h103.outcome === 'yes' && h103.knocks.length === 1 && h103.knocks[0].o === 'yes' && h103.knocks[0].was === 'no', JSON.stringify(h103.knocks));
+    check('...and the toast says it was changed', /Changed to Yes/.test(await text('#toast')), await text('#toast'));
+    await tapOutcome('no');
+    await tapOutcome('no');
+    h103 = await house(homeId('103 W Elm St'));
+    check('Tapping the same dot again adds nothing', h103.outcome === 'no' && h103.knocks.length === 1 && /Already No/.test(await text('#toast')), JSON.stringify(h103.knocks));
+    // The "nothing" dot: Clear takes a mis-tap off
+    check('A Clear dot button shows for a house with a dot', await page.locator('#clear-dot').isVisible());
+    await shot('02b-dots');
     await sleep(400);
-    await page.click('#nosolicit');
+    await page.click('#clear-dot');
     await sleep(200);
+    h103 = await house(homeId('103 W Elm St'));
+    check('Clear dot takes the dot off (back to not knocked)', h103.outcome === null && h103.knocks.length === 0 && /Dot cleared/.test(await text('#toast')), JSON.stringify(h103));
+    check('Clear dot hides once the house has no dot', await page.locator('#clear-dot').isHidden());
+    await page.locator('#toast button', { hasText: 'Undo' }).click();
+    await sleep(200);
+    h103 = await house(homeId('103 W Elm St'));
+    check('Undo brings the cleared dot back', h103.outcome === 'no' && h103.knocks.length === 1);
+
+    // No-soliciting sign: its own black dot, not counted as a door
+    await gps(50, 20);
+    await tapOutcome('nosolicit');
     const h105 = await house(homeId('105 W Elm St'));
-    check('No-soliciting button turns the house red with that reason', h105.outcome === 'no' && h105.reason === 'No soliciting sign' && h105.knocks.length === 1);
-    check('Only three result buttons on the screen', (await page.locator('#outcomes button').count()) === 3);
+    check('No soliciting is its own dot', h105.outcome === 'nosolicit' && !h105.reason && h105.knocks.length === 1, JSON.stringify(h105));
+    check('Four dot buttons: no answer, no, yes, no soliciting', (await page.locator('#outcomes button').count()) === 4);
+    check('No soliciting shows as a black dot on the map', (await K(() => window.__knock.R.layers.houses.getLayers().filter((l) => l.options.fillColor === '#343a40').length)) === 1);
 
     // Yes
     await gps(75, 20);
@@ -275,6 +305,8 @@ function watchErrors(p) {
     await page.mouse.click(p102.x, p102.y);
     await sleep(200);
     check('Tapping a house on the map picks it', (await text('#house-address')) === '100 W Elm St', await text('#house-address'));
+    check('...and opens its profile', (await page.locator('#sheet').isVisible()) && (await text('#sheet-title')) === '100 W Elm St');
+    await K(() => window.__knock.api.closeSheet());
     await shot('03-knocking');
 
     // --- Map filters (filter button on the map)
@@ -287,6 +319,35 @@ function watchErrors(p) {
     check('Filter button lights up while a filter is on', await page.locator('#filter-btn.active').count() === 1);
     await page.click('#filter-chip');
     check('Tapping the chip clears the filter', await K(() => window.__knock.S.ui.filter === 'all'));
+
+    // --- Tap a dot: the house's profile opens, and its dots change it right there
+    await gps(600, 400);
+    await K(([la, ln]) => window.__knock.R.map.setView([la, ln], 18, { animate: false }), [at(25, 0).lat, at(25, 0).lng]);
+    await sleep(300);
+    // Make 103's knock 3 days old, as if fixing dots from the couch later.
+    const old = new Date(Date.now() - 3 * 864e5).toISOString();
+    await K(([id, t]) => { const h = window.__knock.S.houses.get(id); h.knocks[0].t = t; return window.__knock.api.putHouses([h]); }, [homeId('103 W Elm St'), old]);
+    let pt = await mapPoint(25, 20);
+    await page.mouse.click(pt.x, pt.y);
+    await sleep(300);
+    check('Tapping a dot on the map opens that house\'s profile', (await page.locator('#sheet').isVisible()) && (await text('#sheet-title')) === '103 W Elm St', await text('#sheet-title').catch(() => ''));
+    check('The profile has the dots, with this house\'s dot picked', (await page.locator('#sheet .dot-pick button').count()) === 5 && (await page.locator('#sheet .dot-pick button[aria-pressed="true"]').getAttribute('data-o')) === 'no');
+    await shot('06b-profile-dots');
+    await page.locator('#sheet .dot-pick button[data-o="no_answer"]').click();
+    await sleep(300);
+    h103 = await house(homeId('103 W Elm St'));
+    check('Changing a dot from away fixes that old knock (no extra door)', h103.outcome === 'no_answer' && h103.knocks.length === 1 && h103.knocks[0].t === old, JSON.stringify(h103.knocks));
+    check('...the profile updates with it', /^No answer/.test(await text('#sheet .sheet-sub')) && (await page.locator('#sheet .dot-pick button[aria-pressed="true"]').getAttribute('data-o')) === 'no_answer', await text('#sheet .sheet-sub'));
+    check('...and the toast names the old knock', /Changed to No answer · 103 W Elm St \(the \w+ \d+ knock\)/.test(await text('#toast')), await text('#toast'));
+    await K(() => window.__knock.api.closeSheet());
+    // At the door on a later day, a new dot is knocking again.
+    await gps(25, 20);
+    await tapOutcome('no');
+    h103 = await house(homeId('103 W Elm St'));
+    check('At the door on a later day, a dot counts as knocking again', h103.outcome === 'no' && h103.knocks.length === 2 && /knocked again/.test(await text('#toast')), JSON.stringify(h103.knocks) + ' ' + await text('#toast'));
+    await page.locator('#toast button', { hasText: 'Undo' }).click();
+    await sleep(200);
+    check('Undo takes the new knock back', (await house(homeId('103 W Elm St'))).knocks.length === 1);
 
     // --- Data survives closing the app
     const before = await K(() => [...window.__knock.S.houses.values()].filter((h) => h.knocks && h.knocks.length).length);
@@ -423,6 +484,53 @@ function watchErrors(p) {
     check('Pasting Scott\'s text records the result', (await house(homeId('115 W Elm St'))).result?.status === 'not_sold');
     check('Leads are grouped by where they stand with Scott', /Sold\s*1/.test(await text('#lead-tabs')) && /Not sold\s*1/.test(await text('#lead-tabs')), await text('#lead-tabs'));
 
+    // --- Gmail hookup: leads email Scott by themselves
+    await page.click('.tab[data-tab="knock"]');
+    await page.click('#gear');
+    check('Settings offers to hook up Gmail', await page.locator('#sheet button', { hasText: 'Hook up my Gmail' }).isVisible());
+    await sheetButton('Hook up my Gmail');
+    check('The setup shows 5 steps, the code and a Copy button', (await page.locator('#sheet .steps li').count()) === 5 && (await page.locator('#sheet button', { hasText: 'Copy code' }).count()) === 1 && /function doPost/.test(await page.locator('#sheet textarea.code').inputValue()));
+    await page.locator('#sheet details summary').click();
+    await shot('06c-gmail-setup');
+    await page.locator('#email-hook-url').fill('https://example.com/not-it');
+    await sheetButton('Connect and email me a test');
+    check('A wrong address is caught before anything is sent', /script\.google\.com/.test(await text('#toast')) && MAIL.sent.length === 0);
+    await page.locator('#email-hook-url').fill('https://script.google.com/macros/s/AKfyTEST_hook-1/exec');
+    await sheetButton('Connect and email me a test');
+    await waitFor(() => !!window.__knock.S.settings.emailHook, null, 5000);
+    check('Connect sends a test email to the rep and saves the hookup', MAIL.sent.length === 1 && MAIL.sent[0].test === true && MAIL.sent[0].key.length >= 20 && /rep@example\.com/.test(await text('#toast')), JSON.stringify(MAIL.sent) + ' ' + await text('#toast'));
+    await page.click('#gear');
+    await fillLabeled('Email', 'scott@example.com');
+    await page.keyboard.press('Escape');
+    await page.click('.tab[data-tab="leads"]');
+    await page.locator('#lead-tabs button', { hasText: 'To send' }).click();
+    const toSend = await page.locator('#leads-list .lead').count();
+    await page.locator('#leads-list .lead').first().click();
+    const leadAddr = (await text('#sheet .sheet-sub')).split(' · ')[0];
+    await fillLabeled('Name', 'Sam Lee');
+    await sheetButton('Send to Scott');
+    const sentOk = await waitFor(() => [...window.__knock.S.houses.values()].some((h) => h.lead && h.lead.email && h.lead.email.state === 'sent'), null, 5000);
+    const mail = MAIL.sent[1] || {};
+    check('Send to Scott also emails him by itself, from the hookup', sentOk && mail.to === 'scott@example.com' && /^Epoxy lead: Sam Lee, /.test(mail.subject) && /Name: Sam Lee/.test(mail.body) && /scott\.html#/.test(mail.body) && /^mail-/.test(mail.id), JSON.stringify(mail).slice(0, 300));
+    check('...and still opens the text to Scott', (await K(() => window.__knock.R.lastExternal)).startsWith('sms:2085550100'));
+    check('The lead shows it was emailed', /Emailed to Scott \(scott@example\.com\)/.test(await text('#sheet')), (await text('#sheet')).slice(0, 400));
+    await page.keyboard.press('Escape');
+    // No signal: the email waits on the phone and goes when signal comes back.
+    MAIL.mode = 'offline';
+    await page.locator('#lead-tabs button', { hasText: 'With Scott' }).click();
+    await page.locator('#leads-list .lead', { hasText: 'Sam Lee' }).click();
+    await sheetButton('Send to Scott again');
+    await waitFor(() => (window.__knock.S.ui.outbox || []).length === 1 && !window.__knock.R.flushing, null, 5000);
+    check('With no signal the email waits (saved on the phone)', (await K(() => window.__knock.S.ui.outbox.length)) === 1 && /waiting for signal/.test(await text('#sheet')), (await text('#sheet')).slice(0, 400));
+    const waitingStored = await K(() => JSON.parse(localStorage.getItem('knock-ui') || '{}').outbox?.length);
+    check('...and the waiting email is saved, so closing the app keeps it', waitingStored === 1);
+    MAIL.mode = 'ok';
+    await K(() => window.dispatchEvent(new Event('online')));
+    const flushed = await waitFor(() => !(window.__knock.S.ui.outbox || []).length, null, 5000);
+    check('When signal comes back it sends by itself', flushed && MAIL.sent.length === 3 && MAIL.sent[2].to === 'scott@example.com', MAIL.sent.length);
+    check('Leads list shows it was emailed', toSend >= 1 && /emailed/.test(await text('#leads-list')), await text('#leads-list'));
+    await page.keyboard.press('Escape');
+
     // --- Phase 4: timed runs (no fixed number of doors)
     await page.click('.tab[data-tab="knock"]');
     await page.click('#zone-chip');
@@ -503,10 +611,10 @@ function watchErrors(p) {
     const statsText = await text('#stats-body');
     const flat = statsText.replace(/\s+/g, ' ');
     check('Stats opens with how your doors turned out, in a circle chart', /Your doors/.test(flat) && (await page.locator('#stats-body .donut svg').count()) === 1 && (await page.locator('#stats-body .donut-legend li').count()) === 3, flat.slice(0, 200));
-    const knocked = await K(() => [...window.__knock.S.houses.values()].reduce((n, h) => n + (h.knocks ? h.knocks.length : 0), 0));
+    const knocked = await K(() => [...window.__knock.S.houses.values()].reduce((n, h) => n + (h.knocks || []).filter((k) => k.o !== 'nosolicit').length, 0));
     check('The circle\'s middle shows every door knocked', (await page.locator('#stats-body .donut-value').textContent()) === String(knocked), `${await page.locator('#stats-body .donut-value').textContent()} vs ${knocked}`);
     const formulaText = (await page.locator('#stats-body .formula').innerText()).replace(/\s+/g, ' ');
-    const rates = await K(() => { let k = 0, y = 0; for (const h of window.__knock.S.houses.values()) for (const x of h.knocks || []) { k++; if (x.o === 'yes') y++; } return { k, y }; });
+    const rates = await K(() => { let k = 0, y = 0; for (const h of window.__knock.S.houses.values()) for (const x of h.knocks || []) { if (x.o === 'nosolicit') continue; k++; if (x.o === 'yes') y++; } return { k, y }; }); // signs aren't doors
     check('"Your formula" is doors → yeses → sold, with no answer rate', /yeses/.test(formulaText) && /sold/.test(formulaText) && !/answer/i.test(formulaText) && /One sale every [\d.,]+ doors \([\d.,½]+ (min|hours?)\)\. One sale every [\d.,]+ yeses\./.test(formulaText), formulaText);
     const timeText = (await page.locator('#stats-body .formula-time').innerText()).replace(/\s+/g, ' ');
     check('Under the formula: how long 1,000 doors takes at your pace', /^[\d,½]+ (min|hours?) to knock 1,000 doors, at \d+ doors an hour$/.test(timeText), timeText);
@@ -526,7 +634,8 @@ function watchErrors(p) {
     check('Two conversion rings: doors → yes, yes → sold', (await page.locator('#stats-body .ring').count()) === 2 && /Doors → yes/.test(flat) && /Yes → sold/.test(flat) && !/Answered/.test(flat));
     check('Pace shows doors an hour, doors per yes and money sold', /doors an hour/.test(flat) && /doors per yes/.test(flat) && /\$2,400/.test(flat), flat.slice(0, 600));
     check('Best time to knock is spelled out', /When people answer/.test(flat) && /(Your best hour is|Knock at a few different times)/.test(flat));
-    check('Reasons for no are listed', /Why people say no/.test(flat) && /Renting/.test(flat) && /Just moved in/.test(flat) && /No soliciting sign/.test(flat), flat.slice(0, 900));
+    check('Reasons for no are listed', /Why people say no/.test(flat) && /Renting/.test(flat) && /Just moved in/.test(flat), flat.slice(0, 900));
+    check('No-soliciting signs are counted apart, not as doors or nos', /Plus 1 no-soliciting sign skipped/.test(flat) && !/No soliciting sign\b/.test(flat.replace(/no-soliciting sign/g, '')), flat.slice(0, 900));
     check('Old cluttered sections are gone', !/Funnel|Forecast|After dark|By zone|Best days|turned into a yes/.test(flat));
     const cols = page.locator('#stats-body .viz-cols').first();
     await cols.locator('.viz-hit').last().hover();

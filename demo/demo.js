@@ -114,8 +114,8 @@ async function seed() {
   knock(turn, day(-4, 17, 35), 'yes', true, { lines: [PITCH, "We talked it over since you came by. What would it cost for the two car if we did it this spring?", "OK, let's set something up"] });
   turn.lead = { name: 'Casey Morgan', phone: '208-555-0119', garage: '2-car', measure: '' };
 
-  // No-soliciting signs are simply red.
-  for (const [h, d] of [[walk[12], -13], [walk[26], -7]]) { h.knocks = []; h.notes = ''; knock(h, day(d, 16, 40), 'no', false, { reason: 'No soliciting sign' }); }
+  // No-soliciting signs: their own black dot.
+  for (const [h, d] of [[walk[12], -13], [walk[26], -7]]) { h.knocks = []; h.notes = ''; knock(h, day(d, 16, 40), 'nosolicit', false); }
 
   // New owners (from county sale dates).
   const saleIn = (days) => day(-days, 12, 0).toISOString().slice(0, 10);
